@@ -1,6 +1,6 @@
 --- a/lib/client.js
 +++ b/lib/client.js
-@@ -80,6 +80,39 @@
+@@ -80,6 +80,40 @@
  			"panel.status.live": "实时",
  			"panel.mode.isolated": "隔离浏览器",
  			"panel.mode.real": "真实浏览器",
@@ -8,7 +8,7 @@
 +			"panel.control.release": "交回代理",
 +			"panel.control.takeTitle": "接管浏览器鼠标与键盘（用于登录、验证码或手动调试）",
 +			"panel.control.releaseTitle": "结束手动接管，将控制权交回 agent",
-+			"panel.control.banner": "你已接管浏览器 — 可直接点击、滚动和输入；agent 操作已暂停。",
++			"panel.control.banner": "你已接管浏览器 — 可直接点击、滚动和输入；agent 操作已暂停。按 Shift+Esc 交回。",
 +			"panel.cursor.click": "点击",
 +			"panel.cursor.type": "输入",
 +			"panel.cursor.scroll": "滚动",
@@ -37,10 +37,11 @@
 +			"panel.zoom.out": "缩小页面",
 +			"panel.zoom.in": "放大页面",
 +			"panel.zoom.reset": "重置缩放为 100%",
++			"panel.notice.dismiss": "关闭",
  			"config.summary": "真实浏览器 CDP 连接设置",
  			"config.realBrowserEnabled": "使用真实浏览器（CDP）",
  			"config.realBrowserEnabled.hint": "开启后，所有 DSH 会话都能操作此浏览器中的全部标签页。",
-@@ -107,7 +140,7 @@
+@@ -107,7 +141,7 @@
  		};
  		/** English dictionary, key-for-key complete against zh. */
  		const en = {
@@ -49,7 +50,7 @@
  			"guide.description": "Watch the page the agent is driving",
  			"panel.tab.untitled": "Untitled page",
  			"panel.url.empty": "No page open yet",
-@@ -123,6 +156,39 @@
+@@ -123,6 +157,40 @@
  			"panel.status.live": "Live",
  			"panel.mode.isolated": "Isolated browser",
  			"panel.mode.real": "Real browser",
@@ -57,7 +58,7 @@
 +			"panel.control.release": "Release",
 +			"panel.control.takeTitle": "Take over mouse and keyboard (for logins, 2FA, or CAPTCHAs)",
 +			"panel.control.releaseTitle": "Hand control back to the agent",
-+			"panel.control.banner": "You have control — click, scroll, and type on the page. Agent actions are paused.",
++			"panel.control.banner": "You have control — click, scroll, and type on the page. Agent actions are paused. Press Shift+Esc to release.",
 +			"panel.cursor.click": "click",
 +			"panel.cursor.type": "type",
 +			"panel.cursor.scroll": "scroll",
@@ -86,10 +87,11 @@
 +			"panel.zoom.out": "Zoom out",
 +			"panel.zoom.in": "Zoom in",
 +			"panel.zoom.reset": "Reset zoom to 100%",
++			"panel.notice.dismiss": "Dismiss",
  			"config.summary": "Real-browser CDP connection settings",
  			"config.realBrowserEnabled": "Use a real browser (CDP)",
  			"config.realBrowserEnabled.hint": "When enabled, every DSH session can operate every tab in this browser.",
-@@ -252,7 +318,8 @@
+@@ -252,7 +320,8 @@
  				title: candidate.title,
  				loading: candidate.loading,
  				...typeof candidate.sessionId === "string" ? { sessionId: candidate.sessionId } : {},
@@ -99,7 +101,7 @@
  			};
  		}
  		/** Narrow the panel state from the wire. */
-@@ -274,7 +341,15 @@
+@@ -274,7 +343,15 @@
  				running: candidate.running,
  				...candidate.mode === "isolated" || candidate.mode === "cdp" ? { mode: candidate.mode } : {},
  				...typeof candidate.cdpEndpoint === "string" ? { cdpEndpoint: candidate.cdpEndpoint } : {},
@@ -116,7 +118,7 @@
  			};
  		}
  		/**
-@@ -337,6 +412,20 @@
+@@ -337,6 +414,20 @@
  						}
  					};
  				}
@@ -137,7 +139,7 @@
  				case "error":
  					if (typeof candidate.code !== "string" || typeof candidate.message !== "string") return null;
  					return {
-@@ -376,6 +465,7 @@
+@@ -376,6 +467,7 @@
  			let timer = null;
  			const pending = [];
  			const lastSeqByTab = /* @__PURE__ */ new Map();
@@ -145,7 +147,7 @@
  			/** Publish a phase change once. */
  			const setStatus = (next) => {
  				if (status === next) return;
-@@ -396,9 +486,15 @@
+@@ -396,9 +488,15 @@
  			const dispatch = (event) => {
  				switch (event.kind) {
  					case "hello":
@@ -162,7 +164,7 @@
  					case "frame": {
  						const previous = lastSeqByTab.get(event.tabId);
  						if (previous !== void 0 && event.seq <= previous) return;
-@@ -415,6 +511,16 @@
+@@ -415,6 +513,16 @@
  					case "action":
  						handlers.onAction(event.trace);
  						return;
@@ -179,16 +181,46 @@
  					case "error":
  						handlers.onError(event.code, event.message);
  						return;
-@@ -515,7 +621,7 @@
+@@ -461,7 +569,7 @@
+ 					setStatus("open");
+ 					while (pending.length > 0) {
+ 						const command = pending.shift();
+-						if (command !== void 0) sendNow(command);
++if (command !== void 0 && command.kind !== "human-input") sendNow(command);
+ 					}
+ 					sendNow({
+ 						v: 1,
+@@ -484,8 +592,9 @@
+ 			connect();
+ 			return {
+ 				send(command) {
+-					if (sendNow(command)) return;
+-					pending.push(command);
++if (sendNow(command)) return;
++if (command.kind === "human-input") return;
++pending.push(command);
+ 					if (pending.length > PENDING_COMMAND_LIMIT) pending.shift();
+ 				},
+ 				close() {
+@@ -515,7 +624,7 @@
  			const tag = document.createElement("style");
  			tag.dataset.plugin = "@linxin666/dsh-client-ui-browser-view";
  			tag.dataset.pluginCss = tagId$2;
 -			tag.textContent = css$2;
-+			tag.textContent = css$2 + "\n" + "/* Optional UI overlay styles for dsh-browser-view */\n.mm_Yva_root {\n  --bv-canvas: #FAF9F5;\n  --bv-surface: #FDFCF9;\n  --bv-ink: #141413;\n  --bv-muted: #5C5954;\n  --bv-border: #E5E2DC;\n  --bv-accent: #D97757;\n  --bv-accent-ink: #A84F32;\n  --bv-accent-fill: #A84F32;\n  --bv-accent-on-fill: #FDFCF9;\n  --bv-accent-soft: #F6E6DF;\n  --bv-accent-soft-ink: #7D3620;\n}\n\n@media (prefers-color-scheme: dark) {\n  .mm_Yva_root {\n    --bv-canvas: #141413;\n    --bv-surface: #1F1E1D;\n    --bv-ink: #FAF9F5;\n    --bv-muted: #A9A49C;\n    --bv-border: #33312E;\n    --bv-accent: #F4845F;\n    --bv-accent-ink: #F4845F;\n    --bv-accent-fill: #D97757;\n    --bv-accent-on-fill: #141413;\n    --bv-accent-soft: #35241E;\n    --bv-accent-soft-ink: #F7AD92;\n  }\n}\n\n[data-theme=\"dark\"] .mm_Yva_root,\n.dark .mm_Yva_root {\n  --bv-canvas: #141413;\n  --bv-surface: #1F1E1D;\n  --bv-ink: #FAF9F5;\n  --bv-muted: #A9A49C;\n  --bv-border: #33312E;\n  --bv-accent: #F4845F;\n  --bv-accent-ink: #F4845F;\n  --bv-accent-fill: #D97757;\n  --bv-accent-on-fill: #141413;\n  --bv-accent-soft: #35241E;\n  --bv-accent-soft-ink: #F7AD92;\n}\n\n[data-theme=\"light\"] .mm_Yva_root {\n  --bv-canvas: #FAF9F5;\n  --bv-surface: #FDFCF9;\n  --bv-ink: #141413;\n  --bv-muted: #5C5954;\n  --bv-border: #E5E2DC;\n  --bv-accent: #D97757;\n  --bv-accent-ink: #A84F32;\n  --bv-accent-fill: #A84F32;\n  --bv-accent-on-fill: #FDFCF9;\n  --bv-accent-soft: #F6E6DF;\n  --bv-accent-soft-ink: #7D3620;\n}\n\n.bv_controlBtn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 9px;\n  flex: none;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n  color: var(--bv-ink);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_controlBtn:hover:not(:disabled) {\n    background: var(--bv-accent-soft);\n    color: var(--bv-accent-soft-ink);\n    border-color: var(--bv-accent);\n  }\n}\n\n.bv_controlBtn:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 2px;\n}\n\n.bv_controlBtn:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.bv_controlBtnActive {\n  background: var(--bv-accent-fill);\n  color: var(--bv-accent-on-fill);\n  border-color: var(--bv-accent-fill);\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_controlBtnActive:hover:not(:disabled) {\n    background: var(--bv-accent-ink);\n    color: var(--bv-accent-on-fill);\n    border-color: var(--bv-accent-ink);\n  }\n}\n\n.bv_iconBtn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  flex: none;\n  padding: 0;\n  border-radius: 6px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_iconBtn:hover:not(:disabled) {\n    background: var(--bv-accent-soft);\n    color: var(--bv-accent-soft-ink);\n  }\n}\n\n.bv_iconBtn:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 2px;\n}\n\n.bv_iconBtn:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.bv_subbar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--bv-border);\n  background: var(--bv-canvas);\n  color: var(--bv-muted);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.bv_subbarSpacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.bv_subbarStatus {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  color: var(--bv-muted);\n  font-size: 11px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bv_pillGroup {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  padding: 1px;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n}\n\n.bv_pill {\n  height: 20px;\n  padding: 0 7px;\n  border: 0;\n  border-radius: 5px;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_pill:hover:not(:disabled) {\n    color: var(--bv-ink);\n  }\n}\n\n.bv_pill:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.bv_pillActive {\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  padding: 2px 6px;\n  border-radius: 999px;\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n  font-size: 11px;\n  font-weight: 500;\n  font-variant-numeric: tabular-nums;\n}\n\n.bv_tabWrap {\n  display: inline-flex;\n  align-items: center;\n  flex: none;\n  max-width: 190px;\n  height: 24px;\n  border-radius: 6px;\n  background: transparent;\n  transition: background-color 140ms ease;\n}\n\n.bv_tabWrapActive {\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_tabWrap .mm_Yva_tab {\n  max-width: 158px;\n  padding-right: 4px;\n  background: transparent;\n}\n\n.bv_tabWrapActive .mm_Yva_tab {\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_tabClose {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 18px;\n  height: 18px;\n  margin-right: 3px;\n  padding: 0;\n  flex: none;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_tabClose:hover:not(:disabled) {\n    background: var(--bv-accent-fill);\n    color: var(--bv-accent-on-fill);\n  }\n}\n\n.bv_tabClose:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.bv_zoomLabel {\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-variant-numeric: tabular-nums;\n  min-width: 38px;\n  text-align: center;\n}\n\n.bv_controlBanner {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex: none;\n  padding: 6px 10px;\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n  border-bottom: 1px solid var(--bv-border);\n  font-size: 12px;\n  line-height: 16px;\n}\n\n.bv_controlBannerText {\n  min-width: 0;\n  font-weight: 500;\n}\n\n.bv_dialogInput {\n  box-sizing: border-box;\n  min-width: 120px;\n  flex: 1 1 140px;\n  height: 28px;\n  padding: 0 8px;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n  color: var(--bv-ink);\n  font-size: 12px;\n}\n\n.bv_dialogInput:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.mm_Yva_content {\n  container-type: size;\n  align-items: center;\n  justify-content: center;\n  padding: 8px;\n  box-sizing: border-box;\n  overflow: hidden;\n}\n\n.bv_stage {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  max-width: 100%;\n  max-height: 100%;\n  line-height: 0;\n  border-radius: 4px;\n  outline: none;\n}\n\n.bv_stage .mm_Yva_frame {\n  max-width: 100cqw;\n  max-height: 100cqh;\n  width: auto;\n  height: auto;\n  margin: 0;\n  object-fit: contain;\n}\n\n.bv_stageActive {\n  box-shadow: 0 0 0 2px var(--bv-accent-ink);\n  cursor: crosshair;\n}\n\n.bv_stageActive:focus-visible {\n  box-shadow: 0 0 0 2px var(--bv-canvas), 0 0 0 4px var(--bv-accent-ink);\n}\n\n.bv_overlay {\n  position: absolute;\n  inset: 0;\n  pointer-events: none;\n  overflow: hidden;\n}\n\n.bv_cursor {\n  position: absolute;\n  z-index: 4;\n  transform: translate(-2px, -2px);\n  transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;\n  will-change: left, top, opacity;\n}\n\n.bv_cursorArrow {\n  display: block;\n  width: 20px;\n  height: 20px;\n  color: var(--bv-accent-fill);\n  filter: drop-shadow(0 1px 2px rgba(20, 20, 19, 0.32));\n}\n\n.bv_cursorBadge {\n  position: absolute;\n  left: 14px;\n  top: 14px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  background: var(--bv-accent-fill);\n  color: var(--bv-accent-on-fill);\n  font-size: 10px;\n  font-weight: 500;\n  line-height: 1.3;\n  white-space: nowrap;\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n\n@keyframes bvRipplePulse {\n  0% {\n    width: 10px;\n    height: 10px;\n    opacity: 0.92;\n  }\n  100% {\n    width: 52px;\n    height: 52px;\n    opacity: 0;\n  }\n}\n\n.bv_ripple {\n  position: absolute;\n  z-index: 3;\n  border-radius: 999px;\n  border: 2.5px solid var(--bv-accent);\n  background: rgba(217, 119, 87, 0.16);\n  transform: translate(-50%, -50%);\n  pointer-events: none;\n  animation: bvRipplePulse 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;\n}\n\n@media (pointer: coarse) {\n  .bv_controlBtn,\n  .bv_iconBtn,\n  .bv_pill,\n  .bv_tabClose {\n    min-height: 44px;\n    min-width: 44px;\n    font-size: 13px;\n  }\n  .bv_dialogInput {\n    min-height: 44px;\n    font-size: 16px;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bv_cursor {\n    transition: opacity 160ms ease;\n  }\n  .bv_ripple {\n    animation: none;\n    width: 30px;\n    height: 30px;\n    opacity: 0.85;\n  }\n}\n\n@media (forced-colors: active) {\n  .bv_controlBtn,\n  .bv_iconBtn,\n  .bv_pill,\n  .bv_pillGroup,\n  .bv_controlBanner,\n  .bv_dialogInput,\n  .bv_stageActive,\n  .bv_ripple,\n  .bv_cursorBadge,\n  .bv_badge,\n  .bv_tabClose {\n    border: 1px solid ButtonText;\n    forced-color-adjust: auto;\n  }\n}\n";
++			tag.textContent = css$2 + "\n" + "/* Warm Editorial UI overlay styles for dsh-browser-view */\n.mm_Yva_root {\n  --bv-canvas: #FAF9F5;\n  --bv-surface: #FDFCF9;\n  --bv-ink: #141413;\n  --bv-muted: #5C5954;\n  --bv-border: #E5E2DC;\n  --bv-accent: #D97757;\n  --bv-accent-ink: #A84F32;\n  --bv-accent-fill: #A84F32;\n  --bv-accent-on-fill: #FDFCF9;\n  --bv-accent-soft: #F6E6DF;\n  --bv-accent-soft-ink: #7D3620;\n  --bv-danger-bg: #F6E6DF;\n  --bv-danger-ink: #7D3620;\n  --bv-danger-border: #A84F32;\n  --bv-shadow: rgba(20, 20, 19, 0.32);\n}\n\nbody[data-ds-dark-theme] .mm_Yva_root,\n[data-theme=\"dark\"] .mm_Yva_root,\n.dark .mm_Yva_root {\n  --bv-canvas: #141413;\n  --bv-surface: #1F1E1D;\n  --bv-ink: #FAF9F5;\n  --bv-muted: #A9A49C;\n  --bv-border: #33312E;\n  --bv-accent: #F4845F;\n  --bv-accent-ink: #F4845F;\n  --bv-accent-fill: #D97757;\n  --bv-accent-on-fill: #141413;\n  --bv-accent-soft: #35241E;\n  --bv-accent-soft-ink: #F7AD92;\n  --bv-danger-bg: #35241E;\n  --bv-danger-ink: #F7AD92;\n  --bv-danger-border: #F4845F;\n  --bv-shadow: rgba(20, 20, 19, 0.56);\n}\n\n[data-theme=\"light\"] .mm_Yva_root {\n  --bv-canvas: #FAF9F5;\n  --bv-surface: #FDFCF9;\n  --bv-ink: #141413;\n  --bv-muted: #5C5954;\n  --bv-border: #E5E2DC;\n  --bv-accent: #D97757;\n  --bv-accent-ink: #A84F32;\n  --bv-accent-fill: #A84F32;\n  --bv-accent-on-fill: #FDFCF9;\n  --bv-accent-soft: #F6E6DF;\n  --bv-accent-soft-ink: #7D3620;\n  --bv-danger-bg: #F6E6DF;\n  --bv-danger-ink: #7D3620;\n  --bv-danger-border: #A84F32;\n  --bv-shadow: rgba(20, 20, 19, 0.32);\n}\n\n.bv_controlBtn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 9px;\n  flex: none;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n  color: var(--bv-ink);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_controlBtn:hover:not(:disabled) {\n    background: var(--bv-accent-soft);\n    color: var(--bv-accent-soft-ink);\n    border-color: var(--bv-accent);\n  }\n}\n\n.bv_controlBtn:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 2px;\n}\n\n.bv_controlBtn:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.bv_controlBtnActive {\n  background: var(--bv-accent-fill);\n  color: var(--bv-accent-on-fill);\n  border-color: var(--bv-accent-fill);\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_controlBtnActive:hover:not(:disabled) {\n    background: var(--bv-accent-ink);\n    color: var(--bv-accent-on-fill);\n    border-color: var(--bv-accent-ink);\n  }\n}\n\n.bv_iconBtn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  flex: none;\n  padding: 0;\n  border-radius: 6px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_iconBtn:hover:not(:disabled) {\n    background: var(--bv-accent-soft);\n    color: var(--bv-accent-soft-ink);\n  }\n}\n\n.bv_iconBtn:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 2px;\n}\n\n.bv_iconBtn:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.bv_subbar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--bv-border);\n  background: var(--bv-canvas);\n  color: var(--bv-muted);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.bv_subbarSpacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.bv_subbarStatus {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  color: var(--bv-muted);\n  font-size: 11px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bv_pillGroup {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  padding: 1px;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n}\n\n.bv_pill {\n  height: 20px;\n  padding: 0 7px;\n  border: 0;\n  border-radius: 5px;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_pill:hover:not(:disabled) {\n    color: var(--bv-ink);\n  }\n}\n\n.bv_pill:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.bv_pillActive {\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  padding: 2px 6px;\n  border-radius: 999px;\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n  font-size: 11px;\n  font-weight: 500;\n  font-variant-numeric: tabular-nums;\n}\n\n.bv_tabWrap {\n  display: inline-flex;\n  align-items: center;\n  flex: none;\n  max-width: 190px;\n  height: 24px;\n  border-radius: 6px;\n  background: transparent;\n  transition: background-color 140ms ease;\n}\n\n.bv_tabWrapActive {\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_tabWrap .mm_Yva_tab {\n  max-width: 158px;\n  padding-right: 4px;\n  background: transparent;\n}\n\n.bv_tabWrapActive .mm_Yva_tab {\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_tabClose {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 18px;\n  height: 18px;\n  margin-right: 3px;\n  padding: 0;\n  flex: none;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_tabClose:hover:not(:disabled) {\n    background: var(--bv-accent-fill);\n    color: var(--bv-accent-on-fill);\n  }\n}\n\n.bv_tabClose:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.bv_zoomLabel {\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-variant-numeric: tabular-nums;\n  min-width: 38px;\n  text-align: center;\n}\n\n.bv_controlBanner {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex: none;\n  padding: 6px 10px;\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n  border-bottom: 1px solid var(--bv-border);\n  font-size: 12px;\n  line-height: 16px;\n}\n\n.bv_controlBannerText {\n  min-width: 0;\n  font-weight: 500;\n}\n\n.bv_errorBanner {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex: none;\n  padding: 6px 10px;\n  background: var(--bv-danger-bg);\n  color: var(--bv-danger-ink);\n  border-bottom: 1px solid var(--bv-danger-border);\n  font-size: 12px;\n  line-height: 16px;\n}\n\n.bv_errorBannerText {\n  min-width: 0;\n  flex: 1 1 160px;\n  word-break: break-word;\n}\n\n.bv_dialogInput {\n  box-sizing: border-box;\n  min-width: 120px;\n  flex: 1 1 140px;\n  height: 28px;\n  padding: 0 8px;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n  color: var(--bv-ink);\n  font-size: 12px;\n}\n\n.bv_dialogInput:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.mm_Yva_content {\n  container-type: size;\n  align-items: center;\n  justify-content: center;\n  padding: 8px;\n  box-sizing: border-box;\n  overflow: hidden;\n}\n\n.bv_stage {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  max-width: 100%;\n  max-height: 100%;\n  line-height: 0;\n  border-radius: 4px;\n  outline: none;\n}\n\n.bv_stage .mm_Yva_frame {\n  max-width: 100cqw;\n  max-height: 100cqh;\n  width: auto;\n  height: auto;\n  margin: 0;\n  object-fit: contain;\n}\n\n.bv_stageActive {\n  box-shadow: 0 0 0 2px var(--bv-accent-ink);\n  cursor: crosshair;\n}\n\n.bv_stageActive:focus-visible,\n.bv_stageActive:focus-within {\n  box-shadow: 0 0 0 2px var(--bv-canvas), 0 0 0 4px var(--bv-accent-ink);\n}\n\n.bv_imeSink {\n  position: fixed;\n  width: 1px;\n  height: 1px;\n  left: -9999px;\n  top: 0;\n  padding: 0;\n  margin: 0;\n  border: 0;\n  opacity: 0;\n  pointer-events: none;\n  font-size: 16px;\n  resize: none;\n  overflow: hidden;\n}\n\n.bv_overlay {\n  position: absolute;\n  inset: 0;\n  pointer-events: none;\n  overflow: hidden;\n}\n\n.bv_cursor {\n  position: absolute;\n  z-index: 4;\n  transform: translate(-2px, -2px);\n  transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;\n  will-change: left, top, opacity;\n}\n\n.bv_cursorArrow {\n  display: block;\n  width: 20px;\n  height: 20px;\n  color: var(--bv-accent-fill);\n  filter: drop-shadow(0 1px 2px var(--bv-shadow));\n}\n\n.bv_cursorBadge {\n  position: absolute;\n  left: 14px;\n  top: 14px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  background: var(--bv-accent-fill);\n  color: var(--bv-accent-on-fill);\n  font-size: 10px;\n  font-weight: 500;\n  line-height: 1.3;\n  white-space: nowrap;\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n\n@keyframes bvRipplePulse {\n  0% {\n    width: 10px;\n    height: 10px;\n    opacity: 0.92;\n  }\n  100% {\n    width: 52px;\n    height: 52px;\n    opacity: 0;\n  }\n}\n\n.bv_ripple {\n  position: absolute;\n  z-index: 3;\n  border-radius: 999px;\n  border: 2.5px solid var(--bv-accent);\n  background: rgba(217, 119, 87, 0.16);\n  transform: translate(-50%, -50%);\n  pointer-events: none;\n  animation: bvRipplePulse 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;\n}\n\n@media (pointer: coarse) {\n  .bv_controlBtn,\n  .bv_iconBtn,\n  .bv_pill,\n  .bv_tabClose {\n    min-height: 44px;\n    min-width: 44px;\n    font-size: 13px;\n  }\n  .bv_dialogInput {\n    min-height: 44px;\n    font-size: 16px;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bv_cursor {\n    transition: opacity 160ms ease;\n  }\n  .bv_ripple {\n    animation: none;\n    width: 30px;\n    height: 30px;\n    opacity: 0.85;\n  }\n}\n\n@media (forced-colors: active) {\n  .bv_controlBtn,\n  .bv_iconBtn,\n  .bv_pill,\n  .bv_pillGroup,\n  .bv_controlBanner,\n  .bv_errorBanner,\n  .bv_dialogInput,\n  .bv_stageActive,\n  .bv_ripple,\n  .bv_cursorBadge,\n  .bv_badge,\n  .bv_tabClose {\n    border: 1px solid ButtonText;\n    forced-color-adjust: auto;\n  }\n}\n";
  			document.head.appendChild(tag);
  		}
  		var panel_module_css_default = {
-@@ -606,7 +712,17 @@
+@@ -585,6 +694,8 @@
+ 		*/
+ 		/** Trace rows kept on screen; older tool calls scroll out of relevance. */
+ 		const TRACE_LIMIT = 5;
++/** Host error codes that leave the browser healthy: shown as a dismissible notice, never over the frame. */
++const TRANSIENT_ERROR_CODES = new Set(["command-failed", "input-failed", "screencast-failed", "navigate-failed"]);
+ 		/** State before the host publishes anything. */
+ 		const EMPTY_STATE = {
+ 			tabs: [],
+@@ -606,7 +717,20 @@
  			const [traces, setTraces] = (0, react.useState)([]);
  			const [error, setError] = (0, react.useState)(null);
  			const [status, setStatus] = (0, react.useState)("connecting");
@@ -200,13 +232,16 @@
 +			const lastMoveAtRef = (0, react.useRef)(0);
 +			const cursorTimerRef = (0, react.useRef)(null);
 +			const rippleSeqRef = (0, react.useRef)(0);
-+			const [urlDraft, setUrlDraft] = (0, react.useState)("");
++			const [notice, setNotice] = (0, react.useState)(null);
++const [pendingUrl, setPendingUrl] = (0, react.useState)(null);
++const imeRef = (0, react.useRef)(null);
++const [urlDraft, setUrlDraft] = (0, react.useState)("");
 +			const [editingUrl, setEditingUrl] = (0, react.useState)(false);
 +			const [dialogPrompt, setDialogPrompt] = (0, react.useState)("");
  			/** Last active tab seen in a state push; a tab switch invalidates the picture. */
  			const lastActiveTabRef = (0, react.useRef)(null);
  			/** Browser source seen in the last state push; a source switch invalidates it too. */
-@@ -625,10 +741,11 @@
+@@ -625,10 +749,11 @@
  						setStatus(next);
  					},
  					onState: (next) => {
@@ -220,7 +255,7 @@
  							};
  							lastActiveTabRef.current = next.activeTabId;
  							setFrame(null);
-@@ -646,6 +763,18 @@
+@@ -646,15 +771,36 @@
  					onAction: (trace) => {
  						setTraces((current) => [trace, ...current].slice(0, TRACE_LIMIT));
  					},
@@ -237,9 +272,24 @@
 +						}, 3500);
 +					},
  					onError: (code, message) => {
- 						setError({
- 							code,
-@@ -655,6 +784,7 @@
+-						setError({
+-							code,
+-							message
+-						});
+-					}
++setPendingUrl(null);
++if (TRANSIENT_ERROR_CODES.has(code)) {
++setNotice({
++code,
++message
++});
++return;
++}
++setError({
++code,
++message
++});
++}
  				});
  				socketRef.current = instance;
  				return () => {
@@ -247,7 +297,7 @@
  					socketRef.current = null;
  					instance.close();
  				};
-@@ -671,8 +801,178 @@
+@@ -671,8 +817,213 @@
  			const statusLabel = status !== "open" ? t("panel.status.connecting") : loading ? t("panel.status.loading") : t("panel.status.live");
  			const dotState = status !== "open" ? "idle" : loading ? "ongoing" : "done";
  			const modeLabel = state.mode === "cdp" ? t("panel.mode.real") : t("panel.mode.isolated");
@@ -257,12 +307,10 @@
 +				socketRef.current?.send({
 +					v: 1,
 +					kind: "take-control",
-+					active: next
-+				});
-+				if (next) {
-+					setTimeout(() => stageRef.current?.focus(), 20);
-+				}
-+			};
++active: next
++});
++setNotice(null);
++};
 +			const mapPoint = (event) => {
 +				const img = imgRef.current;
 +				if (!img || !visibleFrame) return null;
@@ -294,7 +342,7 @@
 +			const handleMouseDown = (event) => {
 +				if (!humanControl) return;
 +				event.preventDefault();
-+				stageRef.current?.focus();
++(imeRef.current ?? stageRef.current)?.focus({ preventScroll: true });
 +				const pt = mapPoint(event);
 +				if (!pt) return;
 +				socketRef.current?.send({
@@ -343,11 +391,17 @@
 +				});
 +			};
 +			const handleKey = (inputType) => (event) => {
-+				if (!humanControl) return;
-+				if (inputType === "keyDown" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
-+					return;
-+				}
-+				event.preventDefault();
++if (!humanControl) return;
++if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
++if (event.key === "Escape" && event.shiftKey) {
++event.preventDefault();
++event.stopPropagation();
++if (inputType === "keyDown") toggleControl();
++return;
++}
++if (event.key === "F6" || (event.key === "Tab" && event.ctrlKey)) return;
++if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") return;
++event.preventDefault();
 +				event.stopPropagation();
 +				const text = inputType === "keyDown" && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey ? event.key : void 0;
 +				socketRef.current?.send({
@@ -361,7 +415,19 @@
 +					...text !== void 0 ? { text } : {}
 +				});
 +			};
-+			const handlePaste = (event) => {
++			const handleCompositionEnd = (event) => {
++if (!humanControl) return;
++const text = event.data;
++event.currentTarget.value = "";
++if (!text) return;
++socketRef.current?.send({
++v: 1,
++kind: "human-input",
++inputType: "insertText",
++text
++});
++};
++const handlePaste = (event) => {
 +				if (!humanControl) return;
 +				const text = event.clipboardData?.getData("text/plain");
 +				if (!text) return;
@@ -400,8 +466,25 @@
 +				socketRef.current?.send({ v: 1, kind: "set-zoom", zoom: next });
 +			};
 +			(0, react.useEffect)(() => {
-+				if (!editingUrl) setUrlDraft(url);
-+			}, [url, editingUrl]);
++if (!editingUrl) setUrlDraft(url);
++}, [url, editingUrl]);
++(0, react.useEffect)(() => {
++setPendingUrl(null);
++}, [url]);
++(0, react.useEffect)(() => {
++if (pendingUrl === null) return;
++const id = setTimeout(() => setPendingUrl(null), 15e3);
++return () => clearTimeout(id);
++}, [pendingUrl]);
++(0, react.useEffect)(() => {
++if (notice === null) return;
++const id = setTimeout(() => setNotice(null), 8e3);
++return () => clearTimeout(id);
++}, [notice]);
++const hasStage = visibleFrame !== null;
++(0, react.useEffect)(() => {
++if (humanControl && hasStage) (imeRef.current ?? stageRef.current)?.focus({ preventScroll: true });
++}, [humanControl, hasStage]);
 +			(0, react.useEffect)(() => {
 +				if (activeDialog !== null) setDialogPrompt(activeDialog.defaultPrompt ?? "");
 +			}, [activeDialog?.at]);
@@ -409,8 +492,10 @@
 +				const target = (typeof override === "string" ? override : urlDraft).trim();
 +				if (target.length === 0) return;
 +				setError(null);
-+				setEditingUrl(false);
-+				socketRef.current?.send({ v: 1, kind: "navigate-url", url: target });
++setNotice(null);
++setPendingUrl(target);
++setEditingUrl(false);
++socketRef.current?.send({ v: 1, kind: "navigate-url", url: target });
 +			};
 +			const downloadScreenshot = (fullPage) => {
 +				const qs = new URLSearchParams();
@@ -427,7 +512,7 @@
  			(0, react.useEffect)(() => {
  				liveTitle?.set(sessionId, pageTitle);
  				return () => {
-@@ -692,49 +992,95 @@
+@@ -692,49 +1043,95 @@
  						className: panel_module_css_default.toolbar,
  						"data-dsh-part": BROWSER_VIEW_PARTS.toolbar,
  						children: [
@@ -476,7 +561,7 @@
 -									value: url,
 +									inputMode: "url",
 +									enterKeyHint: "go",
-+									value: editingUrl ? urlDraft : url,
++									value: editingUrl ? urlDraft : (pendingUrl ?? url),
  									title: url.length > 0 ? url : void 0,
  									placeholder: t("panel.url.empty"),
  									"aria-label": t("panel.address.label"),
@@ -551,7 +636,7 @@
  							}),
  							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
  								type: "button",
-@@ -743,6 +1089,7 @@
+@@ -743,6 +1140,7 @@
  								"aria-label": t("panel.toolbar.refresh"),
  								disabled: activeTab === null,
  								onClick: () => {
@@ -559,7 +644,7 @@
  									socketRef.current?.send({
  										v: 1,
  										kind: "request-frame"
-@@ -752,26 +1099,225 @@
+@@ -752,26 +1150,242 @@
  							})
  						]
  					}),
@@ -780,8 +865,25 @@
 +							})
 +						]
 +					}),
-+					humanControl && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-+						className: "bv_controlBanner",
++					notice !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++className: "bv_errorBanner",
++role: "status",
++"aria-live": "polite",
++children: [
++/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++className: "bv_errorBannerText",
++children: notice.message
++}),
++/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++type: "button",
++className: "bv_controlBtn",
++onClick: () => setNotice(null),
++children: t("panel.notice.dismiss")
++})
++]
++}),
++humanControl && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++className: "bv_controlBanner",
 +						role: "status",
 +						"aria-live": "polite",
 +						children: [
@@ -800,7 +902,7 @@
  					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
  						className: panel_module_css_default.content,
  						children: effectiveError !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-@@ -802,14 +1348,69 @@
+@@ -802,14 +1416,79 @@
  								className: panel_module_css_default.emptyHint,
  								children: t("panel.empty.hint")
  							})]
@@ -827,8 +929,18 @@
 +							onPaste: handlePaste,
 +							onContextMenu: humanControl ? (e) => e.preventDefault() : void 0,
 +							children: [
-+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
-+									ref: imgRef,
++								humanControl && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("textarea", {
++ref: imeRef,
++className: "bv_imeSink",
++"aria-label": t("panel.control.banner"),
++autoComplete: "off",
++autoCorrect: "off",
++spellCheck: false,
++tabIndex: -1,
++onCompositionEnd: handleCompositionEnd
++}),
++/* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
++ref: imgRef,
 +									className: panel_module_css_default.frame,
 +									"data-dsh-part": BROWSER_VIEW_PARTS.frame,
 +									src: dataUrl,

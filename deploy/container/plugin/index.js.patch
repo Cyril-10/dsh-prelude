@@ -14,7 +14,30 @@
  import { Context, Service, symbols } from "@deepseek-ai/cordis";
  //#region src/core/cdp.ts
  /**
-@@ -212,6 +212,73 @@
+@@ -99,8 +99,9 @@
+ 	* @param sessionId - flat-mode session to address.
+ 	* @returns the response `result`.
+ 	*/
+-	send(method, params = {}, sessionId) {
+-		if (this.closedReason !== void 0) return Promise.reject(new CdpError(method, -1, this.closedReason));
++	send(method, params = {}, sessionId, timeoutMs) {
++const effectiveTimeout = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs : this.timeoutMs;
++if (this.closedReason !== void 0) return Promise.reject(new CdpError(method, -1, this.closedReason));
+ 		const id = this.nextId++;
+ 		const payload = {
+ 			id,
+@@ -111,8 +112,8 @@
+ 		return new Promise((resolve, reject) => {
+ 			const timer = setTimeout(() => {
+ 				this.pending.delete(id);
+-				reject(new CdpError(method, -1, `timed out after ${this.timeoutMs} ms`));
+-			}, this.timeoutMs);
++				reject(new CdpError(method, -1, `timed out after ${effectiveTimeout} ms`));
++}, effectiveTimeout);
+ 			this.pending.set(id, {
+ 				method,
+ 				timer,
+@@ -212,6 +213,75 @@
  };
  /** Deepest DOM snapshot walk the host will perform, in nodes. */
  const SNAPSHOT_NODE_LIMIT = 4e3;
@@ -26,6 +49,8 @@
 +};
 +const HOME_HTML = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>DSH Browser Home</title>\n  <style>\n    :root {\n      --bg: #FAF9F5;\n      --surface: #FDFCF9;\n      --ink: #141413;\n      --muted: #5C5954;\n      --border: #E5E2DC;\n      --accent: #D97757;\n      --accent-ink: #A84F32;\n      --accent-soft: #F6E6DF;\n      --accent-soft-ink: #7D3620;\n    }\n    @media (prefers-color-scheme: dark) {\n      :root {\n        --bg: #141413;\n        --surface: #1F1E1D;\n        --ink: #FAF9F5;\n        --muted: #A9A49C;\n        --border: #33312E;\n        --accent: #F4845F;\n        --accent-ink: #F4845F;\n        --accent-soft: #35241E;\n        --accent-soft-ink: #F7AD92;\n      }\n    }\n    * { box-sizing: border-box; }\n    body {\n      margin: 0;\n      min-height: 100dvh;\n      padding: 48px 24px;\n      background: var(--bg);\n      color: var(--ink);\n      font-family: Inter, system-ui, -apple-system, sans-serif;\n      display: flex;\n      align-items: center;\n      justify-content: center;\n    }\n    main {\n      width: 100%;\n      max-width: 680px;\n    }\n    h1 {\n      margin: 0 0 8px;\n      font-family: Georgia, \"Newsreader\", serif;\n      font-size: 32px;\n      font-weight: 500;\n      letter-spacing: -0.02em;\n    }\n    p {\n      margin: 0 0 28px;\n      color: var(--muted);\n      font-size: 15px;\n      line-height: 1.6;\n    }\n    .grid {\n      display: grid;\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 12px;\n    }\n    @media (max-width: 480px) {\n      .grid { grid-template-columns: minmax(0, 1fr); }\n    }\n    .card {\n      display: flex;\n      flex-direction: column;\n      gap: 4px;\n      padding: 16px;\n      min-width: 0;\n      border-radius: 10px;\n      border: 1px solid var(--border);\n      background: var(--surface);\n      color: var(--ink);\n      text-decoration: none;\n      transition: border-color 140ms ease, background-color 140ms ease;\n    }\n    @media (hover: hover) and (pointer: fine) {\n      .card:hover {\n        border-color: var(--accent);\n        background: var(--accent-soft);\n        color: var(--accent-soft-ink);\n      }\n    }\n    .card:focus-visible {\n      outline: 2px solid var(--accent-ink);\n      outline-offset: 2px;\n    }\n    .cardTitle {\n      font-size: 15px;\n      font-weight: 500;\n    }\n    .cardUrl {\n      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n      font-size: 12px;\n      color: var(--muted);\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n    .tip {\n      margin-top: 24px;\n      padding: 12px 14px;\n      border-radius: 8px;\n      background: var(--accent-soft);\n      color: var(--accent-soft-ink);\n      font-size: 13px;\n      line-height: 1.5;\n    }\n    @media (prefers-reduced-motion: reduce) {\n      .card { transition: none; }\n    }\n    @media (forced-colors: active) {\n      .card, .tip { border: 1px solid ButtonText; }\n    }\n  </style>\n</head>\n<body>\n  <main>\n    <h1>DSH Prelude</h1>\n    <p>Always-active persistent browser shared with DSH agents. Pick a site or type a URL in the address bar above.</p>\n    <div class=\"grid\">\n      <a class=\"card\" href=\"https://en.wikipedia.org/\">\n        <span class=\"cardTitle\">Wikipedia</span>\n        <span class=\"cardUrl\">en.wikipedia.org</span>\n      </a>\n      <a class=\"card\" href=\"https://github.com/trending\">\n        <span class=\"cardTitle\">GitHub Trending</span>\n        <span class=\"cardUrl\">github.com/trending</span>\n      </a>\n      <a class=\"card\" href=\"https://news.ycombinator.com/\">\n        <span class=\"cardTitle\">Hacker News</span>\n        <span class=\"cardUrl\">news.ycombinator.com</span>\n      </a>\n      <a class=\"card\" href=\"https://the-internet.herokuapp.com/\">\n        <span class=\"cardTitle\">The Internet (Test Playground)</span>\n        <span class=\"cardUrl\">the-internet.herokuapp.com</span>\n      </a>\n    </div>\n    <div class=\"tip\">\n      <strong>Tip:</strong> Switch between <strong>Personal</strong> (saved logins) and <strong>Testing</strong> (clean profile) in the bar above. Click <strong>Take control</strong> to sign in, <strong>Protect</strong> a tab to stop agents from overwriting or closing it, then click <strong>Release</strong>.\n    </div>\n  </main>\n</body>\n</html>\n";
 +const HOME_DATA_URL = "data:text/html;charset=utf-8," + encodeURIComponent(HOME_HTML);
++/** Errors that must never blank the panel: the browser is fine, one command was not. */
++const TRANSIENT_ERROR_CODES = new Set(["command-failed", "input-failed", "screencast-failed", "navigate-failed"]);
 +const VIEWPORT_PRESETS = {
 +	desktop: { width: 1280, height: 800, mobile: false, deviceScaleFactor: 1 },
 +	tablet: { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
@@ -88,7 +113,7 @@
  /** Whether a decoded JSON value is a command this version accepts. */
  function isBrowserViewCommand(value) {
  	if (typeof value !== "object" || value === null) return false;
-@@ -222,6 +289,18 @@
+@@ -222,6 +292,18 @@
  		case "select-tab": return typeof candidate.tabId === "string";
  		case "close-tab": return typeof candidate.tabId === "string";
  		case "request-frame": return true;
@@ -107,7 +132,273 @@
  		default: return false;
  	}
  }
-@@ -1840,7 +1919,7 @@
+@@ -842,6 +924,7 @@
+ 	}
+ 	/**
+ 	* Navigate one tab and wait for the load to settle.
++	* The loading flag is always cleared, even when Page.navigate rejects or times out.
+ 	* @param tabId - target tab.
+ 	* @param url - absolute or `data:` url.
+ 	* @returns the tab after navigation settled.
+@@ -851,10 +934,18 @@
+ 		record.loading = true;
+ 		this.onTabsChanged?.();
+ 		const settled = waitForLoad(this.transport, record.sessionId);
+-		await this.transport.send("Page.navigate", { url }, record.sessionId);
+-		await settled;
+-		await this.refreshDocumentInfo(record);
+-		this.onTabsChanged?.();
++		try {
++			await this.transport.send("Page.navigate", { url }, record.sessionId, 3e4);
++			await settled;
++			await this.refreshDocumentInfo(record);
++		} finally {
++			record.loading = false;
++			if (record.loadingTimer !== void 0) {
++				clearTimeout(record.loadingTimer);
++				record.loadingTimer = void 0;
++			}
++			this.onTabsChanged?.();
++		}
+ 		return this.view(record);
+ 	}
+ 	/**
+@@ -893,20 +984,30 @@
+ 		this.onTabsChanged?.();
+ 	}
+ 	/**
+-	* Start the JPEG screencast for one tab.
++	* Start the JPEG screencast for one tab. The running flag is only set once the
++	* browser accepted the command, and concurrent starts share one in-flight call.
+ 	* @param tabId - target tab.
+ 	*/
+ 	async startScreencast(tabId) {
+ 		const record = this.requireRecord(tabId);
+ 		if (record.screencastRunning) return;
+-		record.screencastRunning = true;
+-		await this.transport.send("Page.startScreencast", {
+-			format: "jpeg",
+-			quality: this.jpegQuality,
+-			maxWidth: this.viewport.width,
+-			maxHeight: this.viewport.height,
+-			everyNthFrame: 1
+-		}, record.sessionId);
++		if (record.screencastStarting !== void 0) return await record.screencastStarting;
++		const starting = (async () => {
++			await this.transport.send("Page.startScreencast", {
++				format: "jpeg",
++				quality: this.jpegQuality,
++				maxWidth: Math.max(this.viewport.width, 1600),
++				maxHeight: Math.max(this.viewport.height, 1600),
++				everyNthFrame: 1
++			}, record.sessionId, 8e3);
++			record.screencastRunning = true;
++		})();
++		record.screencastStarting = starting;
++		try {
++			await starting;
++		} finally {
++			if (record.screencastStarting === starting) record.screencastStarting = void 0;
++		}
+ 	}
+ 	/**
+ 	* Stop the screencast for one tab; a tab that is already stopped is fine.
+@@ -914,9 +1015,11 @@
+ 	*/
+ 	async stopScreencast(tabId) {
+ 		const record = this.tabs.get(tabId);
+-		if (record === void 0 || !record.screencastRunning) return;
++		if (record === void 0) return;
++		if (record.screencastStarting !== void 0) await record.screencastStarting.catch(() => void 0);
++		if (!record.screencastRunning) return;
+ 		record.screencastRunning = false;
+-		await this.transport.send("Page.stopScreencast", {}, record.sessionId);
++		await this.transport.send("Page.stopScreencast", {}, record.sessionId, 8e3);
+ 	}
+ 	/**
+ 	* Capture one screenshot on demand.
+@@ -937,32 +1040,48 @@
+ 			quality: this.jpegQuality,
+ 			captureBeyondViewport: false
+ 		};
+-		const result = await this.transport.send("Page.captureScreenshot", { ...request }, record.sessionId);
++		const result = await this.transport.send("Page.captureScreenshot", { ...request }, record.sessionId, params === void 0 ? 8e3 : 3e4);
+ 		if (typeof result.data !== "string" || result.data === "") throw new Error("the browser returned an empty screenshot");
+ 		return result.data;
+ 	}
+ 	/**
+-	* Capture a frame and hand it to the panel. An action calls this because a
+-	* screencast only emits when the compositor sees a change: a click that
+-	* changes nothing visually would otherwise leave the panel showing the
+-	* pre-click state forever.
++	* Capture a frame and hand it to the panel. A screencast only emits when the
++	* compositor sees a change, so actions call this to show a click that changed
++	* nothing visually. Calls made while a capture is in flight are coalesced into
++	* one trailing capture, and the sequence number is stamped at emit time so an
++	* older JPEG can never overwrite a newer one.
+ 	* @param tabId - target tab.
+ 	* @returns the emitted frame.
+ 	*/
+ 	async refreshFrame(tabId) {
+-		const data = await this.captureScreenshot(tabId);
+ 		const record = this.requireRecord(tabId);
+-		record.frameSeq += 1;
+-		const viewport = await this.frameViewport(record);
+-		const frame = {
+-			tabId: record.id,
+-			seq: record.frameSeq,
+-			width: viewport.width,
+-			height: viewport.height,
+-			data
+-		};
+-		this.onFrame?.(frame);
+-		return frame;
++		if (record.refreshInFlight !== void 0) {
++			record.refreshQueued = true;
++			return await record.refreshInFlight;
++		}
++		const run = (async () => {
++			try {
++				const [data, viewport] = await Promise.all([this.captureScreenshot(tabId), this.frameViewport(record)]);
++				record.frameSeq += 1;
++				const frame = {
++					tabId: record.id,
++					seq: record.frameSeq,
++					width: viewport.width,
++					height: viewport.height,
++					data
++				};
++				this.onFrame?.(frame);
++				return frame;
++			} finally {
++				record.refreshInFlight = void 0;
++				if (record.refreshQueued === true) {
++					record.refreshQueued = false;
++					if (this.tabs.has(record.id) && !this.disposed) this.refreshFrame(record.id).catch(() => void 0);
++				}
++			}
++		})();
++		record.refreshInFlight = run;
++		return await run;
+ 	}
+ 	/**
+ 	* Report the CSS viewport a capture of this tab renders.
+@@ -980,16 +1099,22 @@
+ 		const record = this.requireRecord(tabId);
+ 		return await this.frameViewport(record);
+ 	}
+-	/** Read the real CSS viewport without changing it in external-browser mode. */
++	/** Read the real CSS viewport without changing it in external-browser mode (cached for 1s). */
+ 	async frameViewport(record) {
+ 		if (this.pinViewports) return this.viewport;
++		const at = this.now();
++		if (record.viewportCache !== void 0 && at - record.viewportCache.at < 1e3) return record.viewportCache.value;
+ 		try {
+-			const metrics = await this.transport.send("Page.getLayoutMetrics", {}, record.sessionId);
++			const metrics = await this.transport.send("Page.getLayoutMetrics", {}, record.sessionId, 5e3);
+ 			const viewport = metrics.cssLayoutViewport ?? metrics.layoutViewport;
+-			if (typeof viewport?.clientWidth === "number" && typeof viewport.clientHeight === "number" && viewport.clientWidth > 0 && viewport.clientHeight > 0) return {
+-				width: Math.round(viewport.clientWidth),
+-				height: Math.round(viewport.clientHeight)
+-			};
++			if (typeof viewport?.clientWidth === "number" && typeof viewport.clientHeight === "number" && viewport.clientWidth > 0 && viewport.clientHeight > 0) {
++				const value = {
++					width: Math.round(viewport.clientWidth),
++					height: Math.round(viewport.clientHeight)
++				};
++				record.viewportCache = { at, value };
++				return value;
++			}
+ 		} catch {}
+ 		return this.viewport;
+ 	}
+@@ -1035,7 +1160,8 @@
+ 		if (this.disposed) return;
+ 		this.disposed = true;
+ 		for (const record of this.tabs.values()) {
+-			if (!record.screencastRunning) continue;
++if (record.loadingTimer !== void 0) clearTimeout(record.loadingTimer);
++if (!record.screencastRunning) continue;
+ 			record.screencastRunning = false;
+ 			await this.transport.send("Page.stopScreencast", {}, record.sessionId).catch(() => void 0);
+ 		}
+@@ -1095,8 +1221,17 @@
+ 		const bySession = (sessionId) => {
+ 			return sessionId === void 0 ? void 0 : this.bySession.get(sessionId);
+ 		};
+-		if (this.discoversTargets) {
+-			this.unsubscribers.push(this.transport.on("Target.targetCreated", (params) => {
++		const settle = (record) => {
++if (record.loadingTimer !== void 0) {
++clearTimeout(record.loadingTimer);
++record.loadingTimer = void 0;
++}
++if (!record.loading) return;
++record.loading = false;
++this.onTabsChanged?.();
++};
++if (this.discoversTargets) {
++this.unsubscribers.push(this.transport.on("Target.targetCreated", (params) => {
+ 				const info = params.targetInfo;
+ 				if (info !== void 0) this.adoptTarget(info).catch(() => void 0);
+ 			}));
+@@ -1128,20 +1263,46 @@
+ 			if (url !== void 0 && url !== record.url || loaderId !== void 0 && record.loaderId !== void 0 && loaderId !== record.loaderId) this.resetObservation(record);
+ 			if (url !== void 0) record.url = url;
+ 			if (loaderId !== void 0) record.loaderId = loaderId;
++if (typeof frame.id === "string") record.mainFrameId = frame.id;
+ 			this.onTabsChanged?.();
+ 		}));
+-		this.unsubscribers.push(this.transport.on("Page.frameStartedLoading", (_params, sessionId) => {
+-			const record = bySession(sessionId);
+-			if (record === void 0) return;
+-			record.loading = true;
+-			this.onTabsChanged?.();
+-		}));
++		this.unsubscribers.push(this.transport.on("Page.frameStartedLoading", (params, sessionId) => {
++const record = bySession(sessionId);
++if (record === void 0) return;
++const frameId = params.frameId;
++if (record.mainFrameId !== void 0 && typeof frameId === "string" && frameId !== record.mainFrameId) return;
++record.loading = true;
++if (record.loadingTimer !== void 0) clearTimeout(record.loadingTimer);
++record.loadingTimer = setTimeout(() => {
++record.loadingTimer = void 0;
++if (!record.loading) return;
++record.loading = false;
++this.onTabsChanged?.();
++}, 2e4);
++this.onTabsChanged?.();
++}));
++this.unsubscribers.push(this.transport.on("Page.frameStoppedLoading", (params, sessionId) => {
++const record = bySession(sessionId);
++if (record === void 0) return;
++const frameId = params.frameId;
++if (record.mainFrameId !== void 0 && typeof frameId === "string" && frameId !== record.mainFrameId) return;
++settle(record);
++}));
++this.unsubscribers.push(this.transport.on("Page.domContentEventFired", (_params, sessionId) => {
++const record = bySession(sessionId);
++if (record === void 0) return;
++settle(record);
++}));
+ 		this.unsubscribers.push(this.transport.on("Page.loadEventFired", (_params, sessionId) => {
+ 			const record = bySession(sessionId);
+ 			if (record === void 0) return;
+-			record.loading = false;
+-			this.onTabsChanged?.();
+-			this.refreshDocumentInfo(record).then(() => {
++			if (record.loadingTimer !== void 0) {
++clearTimeout(record.loadingTimer);
++record.loadingTimer = void 0;
++}
++record.loading = false;
++this.onTabsChanged?.();
++this.refreshDocumentInfo(record).then(() => {
+ 				this.onTabsChanged?.();
+ 			});
+ 		}));
+@@ -1840,7 +2001,7 @@
  */
  async function navigateTo(scope, tabId, url) {
  	const tab = await scope.tabs.navigate(tabId, url);
@@ -116,7 +407,7 @@
  	return {
  		tabId,
  		summary: `Navigated to ${tab.url === "" ? url : tab.url}`
-@@ -1853,13 +1932,17 @@
+@@ -1853,13 +2014,17 @@
  * @param target - ref, selector, or coordinates.
  * @returns the action outcome.
  */
@@ -137,7 +428,7 @@
  	};
  }
  /**
-@@ -1870,20 +1953,26 @@
+@@ -1870,20 +2035,26 @@
  * @param target - optional element to focus before typing.
  * @returns the action outcome.
  */
@@ -167,7 +458,7 @@
  	};
  }
  /** Keys worth naming; anything else is typed as a literal character. */
-@@ -2009,7 +2098,7 @@
+@@ -2009,7 +2180,7 @@
  		windowsVirtualKeyCode: definition.windowsVirtualKeyCode,
  		nativeVirtualKeyCode: definition.windowsVirtualKeyCode
  	}, sessionId);
@@ -176,7 +467,7 @@
  	return {
  		tabId,
  		summary: `Pressed ${key}`
-@@ -2022,12 +2111,13 @@
+@@ -2022,12 +2193,13 @@
  * @param delta - horizontal and vertical scroll distance in CSS pixels.
  * @returns the action outcome.
  */
@@ -191,7 +482,7 @@
  	await scope.transport.send("Input.dispatchMouseEvent", {
  		type: "mouseWheel",
  		x,
-@@ -2035,13 +2125,14 @@
+@@ -2035,13 +2207,14 @@
  		deltaX,
  		deltaY
  	}, scope.tabs.sessionOf(tabId));
@@ -208,7 +499,7 @@
  	};
  }
  //#endregion
-@@ -2103,7 +2194,7 @@
+@@ -2103,7 +2276,7 @@
  	let tabs;
  	try {
  		const version = await fetchCdpVersion(endpoint);
@@ -217,22 +508,37 @@
  		tabs = new TabManager({
  			transport: cdp,
  			jpegQuality: options.jpegQuality,
-@@ -2143,8 +2234,9 @@
- */
+@@ -2130,9 +2303,22 @@
+ 		throw realBrowserConnectionError(endpoint, error);
+ 	}
+ }
+-/** Resolve a factory that honors the selected mode without fallback. */
++/**
++* Resolve a factory that honors the selected mode, falling back to the isolated
++* Throwaway Chromium when a configured real browser cannot be reached.
++*
++* A dead CDP endpoint (browser not running, wrong port, host down) used to
++* hard-fail the whole panel with "No isolated-browser fallback was attempted.";
++* the connect error is now caught here and the isolated browser is launched
++* instead, so the view stays usable even when the real browser is offline.
++* Pass `fallbackToIsolated: false` to keep the strict single-source behavior
++* for a caller or test that must never show a browser it did not pick.
++*/
  function openConfiguredSession(options) {
- 	if (options.mode !== "cdp") return openIsolatedSession(options);
--	if (options.fallbackToIsolated === false) return openExternalSession(options);
--	return openExternalSession(options).catch(() => openIsolatedSession(options));
+-	return options.mode === "cdp" ? openExternalSession(options) : openIsolatedSession(options);
++	if (options.mode !== "cdp") return openIsolatedSession(options);
 +	return options.fallbackToIsolated === true
 +		? openExternalSession(options).catch(() => openIsolatedSession(options))
 +		: openExternalSession(options);
  }
  /**
  * The plugin's single browser service.
-@@ -2196,19 +2288,48 @@
+@@ -2184,19 +2370,55 @@
  		this.openSession = options.openSession ?? openConfiguredSession;
  		this.resolveConfig = options.resolveConfig ?? (() => ({ mode: "isolated" }));
  		this.authenticatedUrl = options.authenticatedUrl;
+-	}
+-	/** Whether a browser is currently running. */
 +		this.humanControl = false;
 +		this.activeDialog = null;
 +		this.downloadDir = DEFAULT_DOWNLOAD_DIR;
@@ -243,8 +549,15 @@
 +		this.activeProfile = "personal";
 +		this.protectedTabs = new Set();
 +		this.pageZoom = 1;
- 	}
- 	/** Whether a browser is currently running. */
++this.inputChain = Promise.resolve();
++this.pendingMove = void 0;
++this.moveInFlight = false;
++this.pendingWheel = void 0;
++this.humanRefreshTimer = void 0;
++this.releaseTimer = void 0;
++this.lastInputNoticeAt = 0;
++}
++/** Whether a browser is currently running. */
  	get running() {
  		return this.session !== void 0;
  	}
@@ -281,7 +594,48 @@
  		};
  		if (config.mode === "cdp" && config.cdpEndpoint !== void 0) try {
  			state.cdpEndpoint = parseCdpEndpoint(config.cdpEndpoint).baseUrl;
-@@ -2261,17 +2382,107 @@
+@@ -2212,7 +2434,11 @@
+ 	* @returns the detach function.
+ 	*/
+ 	attach(sink) {
+-		this.sinks.add(sink);
++this.sinks.add(sink);
++if (this.releaseTimer !== void 0) {
++clearTimeout(this.releaseTimer);
++this.releaseTimer = void 0;
++}
+ 		sink.send({
+ 			v: 1,
+ 			kind: "hello",
+@@ -2220,9 +2446,12 @@
+ 		});
+ 		this.startStreaming().catch(() => void 0);
+ 		return () => {
+-			this.sinks.delete(sink);
+-			if (this.sinks.size === 0) this.stopStreaming();
+-		};
++this.sinks.delete(sink);
++if (this.sinks.size === 0) {
++this.stopStreaming();
++this.scheduleControlRelease();
++}
++};
+ 	}
+ 	/**
+ 	* Run one validated panel command.
+@@ -2230,8 +2459,9 @@
+ 	* @param command - validated command.
+ 	*/
+ 	async handleCommand(sink, command) {
+-		if (this.disposed) return;
+-		try {
++if (this.disposed) return;
++if (command.kind !== "human-input" && command.kind !== "attach") this.lastError = void 0;
++try {
+ 			switch (command.kind) {
+ 				case "attach":
+ 					this.followPanelSession(command.sessionId);
+@@ -2249,17 +2479,107 @@
  					await this.startStreaming();
  					return;
  				case "request-frame": {
@@ -305,7 +659,8 @@
 +					await this.setZoom(command.zoom, this.displayedOrDefault() ?? void 0, true);
 +					return;
 +				case "take-control":
-+					this.humanControl = command.active;
++this.humanControl = command.active;
++if (!command.active) this.resetHumanInput();
 +					this.broadcast({
 +						v: 1,
 +						kind: "state",
@@ -353,8 +708,7 @@
 +				case "new-tab": {
 +					const tabs = await this.requireTabs();
 +					const tab = await tabs.createTab();
-+					this.displayedTabId = tab.id;
-+					this.selectionPinned = true;
++this.selectionPinned = true;
 +					await navigateTo(this.scope(), tab.id, command.url ? normalizeUserUrl(command.url) : HOME_DATA_URL);
 +					this.showTab(tab.id);
 +					await this.startStreaming();
@@ -391,7 +745,7 @@
  				default:
  			}
  		} catch (error) {
-@@ -2287,14 +2498,28 @@
+@@ -2275,14 +2595,28 @@
  	* @param tabId - tab to close.
  	*/
  	async closeTab(tabId) {
@@ -421,7 +775,7 @@
  		}
  		this.broadcast({
  			v: 1,
-@@ -2464,7 +2689,11 @@
+@@ -2452,7 +2786,11 @@
  	* @returns the action outcome plus the resulting tab view.
  	*/
  	async navigate(sessionId, url, tabId, options = {}) {
@@ -433,7 +787,7 @@
  		try {
  			const outcome = await navigateTo(this.scope(), tab.id, url);
  			await this.topUpAuthTicket(tab.id, url);
-@@ -2543,8 +2772,9 @@
+@@ -2531,8 +2869,9 @@
  	* @returns the recorded outcome.
  	*/
  	async click(sessionId, target, tabId) {
@@ -444,7 +798,7 @@
  		return this.trace("click", outcome);
  	}
  	/**
-@@ -2556,8 +2786,9 @@
+@@ -2544,8 +2883,9 @@
  	* @returns the recorded outcome.
  	*/
  	async type(sessionId, text, target = {}, tabId) {
@@ -455,7 +809,7 @@
  		return this.trace("type", outcome);
  	}
  	/**
-@@ -2568,6 +2799,7 @@
+@@ -2556,6 +2896,7 @@
  	* @returns the recorded outcome.
  	*/
  	async press(sessionId, key, tabId) {
@@ -463,7 +817,7 @@
  		const tab = await this.tabFor(sessionId, tabId);
  		const outcome = await pressKey(this.scope(), tab.id, key);
  		return this.trace("press", outcome);
-@@ -2580,8 +2812,9 @@
+@@ -2568,8 +2909,9 @@
  	* @returns the recorded outcome.
  	*/
  	async scroll(sessionId, delta, tabId) {
@@ -474,7 +828,7 @@
  		return this.trace("scroll", outcome);
  	}
  	/**
-@@ -2620,18 +2853,122 @@
+@@ -2608,18 +2950,122 @@
  	async screenshot(sessionId, tabId, request = {}) {
  		const tab = await this.tabFor(sessionId, tabId);
  		const tabs = await this.requireTabs();
@@ -609,16 +963,21 @@
  	}
  	/**
  	* Console entries of one tab, newest last.
-@@ -2730,6 +3067,8 @@
+@@ -2718,7 +3164,12 @@
  		this.bindings.clear();
  		this.displayedTabId = null;
  		this.selectionPinned = false;
+-		if (session !== void 0) await session.dispose();
 +		for (const off of this.hookUnsubscribers.splice(0)) try { off(); } catch {}
 +		this.activeDialog = null;
- 		if (session !== void 0) await session.dispose();
++this.humanControl = false;
++this.resetHumanInput();
++if (this.releaseTimer !== void 0) clearTimeout(this.releaseTimer);
++if (session !== void 0) await session.dispose();
  	}
  	/** The action helpers' collaborator view: one transport, one tab manager. */
-@@ -2764,7 +3103,7 @@
+ 	scope() {
+@@ -2752,7 +3203,7 @@
  	/** Start the browser once, recording failures for the panel. */
  	async startSession() {
  		const generation = this.generation;
@@ -627,7 +986,7 @@
  		try {
  			const session = await this.openSession({
  				...config,
-@@ -2790,6 +3129,7 @@
+@@ -2778,6 +3229,7 @@
  				throw new Error("the browser configuration changed while the session was opening");
  			}
  			this.session = session;
@@ -635,7 +994,7 @@
  			this.lastError = void 0;
  			this.broadcast({
  				v: 1,
-@@ -2814,12 +3154,25 @@
+@@ -2802,12 +3254,25 @@
  	async startStreaming() {
  		const session = this.session ?? (this.resolveConfig().mode === "cdp" && this.sinks.size > 0 ? await this.requireSession() : void 0);
  		if (session === void 0 || this.sinks.size === 0) return;
@@ -662,7 +1021,7 @@
  	}
  	/** Stop streaming when nobody is watching. */
  	async stopStreaming() {
-@@ -2889,12 +3242,511 @@
+@@ -2877,12 +3342,595 @@
  		const found = session.tabs.list().find((tab) => tab.id === bound);
  		if (found !== void 0) this.showTab(found.id);
  	}
@@ -723,59 +1082,141 @@
 +			at: this.now()
 +		});
 +	}
-+	/** Forward human mouse, wheel, keyboard, or IME text input over CDP. */
++	/** Drop queued pointer input; used whenever control changes hands or the browser drops. */
++	resetHumanInput() {
++		this.pendingMove = void 0;
++		this.pendingWheel = void 0;
++		if (this.humanRefreshTimer !== void 0) {
++			clearTimeout(this.humanRefreshTimer);
++			this.humanRefreshTimer = void 0;
++		}
++	}
++	/** Release a human takeover nobody is watching any more, after a short reconnect grace. */
++	scheduleControlRelease() {
++		if (!this.humanControl) return;
++		if (this.releaseTimer !== void 0) clearTimeout(this.releaseTimer);
++		this.releaseTimer = setTimeout(() => {
++			this.releaseTimer = void 0;
++			if (this.sinks.size === 0 && this.humanControl) {
++				this.humanControl = false;
++				this.resetHumanInput();
++			}
++		}, 5e3);
++	}
++	/** One trailing frame refresh after a burst of human input. */
++	scheduleHumanRefresh(tabId) {
++		if (this.humanRefreshTimer !== void 0) return;
++		this.humanRefreshTimer = setTimeout(() => {
++			this.humanRefreshTimer = void 0;
++			this.session?.tabs.refreshFrame(tabId).catch(() => void 0);
++		}, 120);
++	}
++	/** Report one failed human input as a transient notice, at most every 3 seconds. */
++	humanInputFailed(error) {
++		const at = Date.now();
++		if (at - this.lastInputNoticeAt < 3e3) return;
++		this.lastInputNoticeAt = at;
++		this.fail("input-failed", error);
++	}
++	/** Send the latest queued mouse move; at most one is in flight, newer moves replace older ones. */
++	pumpMove() {
++		if (this.moveInFlight || this.pendingMove === void 0) return;
++		const move = this.pendingMove;
++		this.pendingMove = void 0;
++		this.moveInFlight = true;
++		move.session.transport.send("Input.dispatchMouseEvent", move.params, move.cdpSessionId, 3e3).catch(() => void 0).finally(() => {
++			this.moveInFlight = false;
++			this.pumpMove();
++		});
++	}
++	/**
++	* Forward human mouse, wheel, keyboard, or IME text input over CDP.
++	*
++	* Moves are latest-wins, wheel deltas are merged while queued, and everything
++	* else runs through one ordered queue. Failures are transient notices, never
++	* sticky errors, so one timed-out event cannot blank the panel.
++	*/
 +	async handleHumanInput(command) {
 +		if (!this.humanControl) return;
 +		const session = this.session;
 +		if (session === void 0) return;
 +		const tabId = this.displayedOrDefault();
 +		if (tabId === null) return;
-+		const cdpSessionId = session.tabs.sessionOf(tabId);
++		let cdpSessionId;
++		try {
++			cdpSessionId = session.tabs.sessionOf(tabId);
++		} catch {
++			return;
++		}
 +		const modifiers = typeof command.modifiers === "number" ? command.modifiers : 0;
-+		switch (command.inputType) {
-+			case "mouseMoved":
-+				await session.transport.send("Input.dispatchMouseEvent", {
++		if (command.inputType === "mouseMoved") {
++			this.pendingMove = {
++				session,
++				cdpSessionId,
++				params: {
 +					type: "mouseMoved",
 +					x: Math.round(command.x),
 +					y: Math.round(command.y),
 +					button: "none",
 +					buttons: typeof command.buttons === "number" ? command.buttons : 0,
 +					modifiers
-+				}, cdpSessionId);
-+				return;
++				}
++			};
++			this.pumpMove();
++			return;
++		}
++		this.pendingMove = void 0;
++		const enqueue = (job) => {
++			this.inputChain = this.inputChain.then(job).catch((error) => this.humanInputFailed(error));
++		};
++		switch (command.inputType) {
 +			case "mousePressed":
 +			case "mouseReleased": {
 +				const btn = command.button === "right" || command.button === "middle" ? command.button : "left";
-+				await session.transport.send("Input.dispatchMouseEvent", {
-+					type: command.inputType,
-+					x: Math.round(command.x),
-+					y: Math.round(command.y),
-+					button: btn,
-+					buttons: typeof command.buttons === "number" ? command.buttons : (command.inputType === "mousePressed" ? 1 : 0),
-+					clickCount: typeof command.clickCount === "number" ? Math.max(1, Math.min(3, Math.round(command.clickCount))) : 1,
-+					modifiers
-+				}, cdpSessionId);
-+				if (command.inputType === "mouseReleased") {
-+					session.tabs.refreshFrame(tabId).catch(() => void 0);
-+				}
++				enqueue(async () => {
++					await session.transport.send("Input.dispatchMouseEvent", {
++						type: command.inputType,
++						x: Math.round(command.x),
++						y: Math.round(command.y),
++						button: btn,
++						buttons: typeof command.buttons === "number" ? command.buttons : (command.inputType === "mousePressed" ? 1 : 0),
++						clickCount: typeof command.clickCount === "number" ? Math.max(1, Math.min(3, Math.round(command.clickCount))) : 1,
++						modifiers
++					}, cdpSessionId, 8e3);
++					if (command.inputType === "mouseReleased") this.scheduleHumanRefresh(tabId);
++				});
 +				return;
 +			}
-+			case "mouseWheel":
-+				await session.transport.send("Input.dispatchMouseEvent", {
-+					type: "mouseWheel",
++			case "mouseWheel": {
++				if (this.pendingWheel !== void 0) {
++					this.pendingWheel.deltaX += Math.round(command.deltaX ?? 0);
++					this.pendingWheel.deltaY += Math.round(command.deltaY ?? 0);
++					this.pendingWheel.x = Math.round(command.x);
++					this.pendingWheel.y = Math.round(command.y);
++					this.pendingWheel.modifiers = modifiers;
++					return;
++				}
++				this.pendingWheel = {
 +					x: Math.round(command.x),
 +					y: Math.round(command.y),
 +					deltaX: Math.round(command.deltaX ?? 0),
 +					deltaY: Math.round(command.deltaY ?? 0),
 +					modifiers
-+				}, cdpSessionId);
-+				session.tabs.refreshFrame(tabId).catch(() => void 0);
++				};
++				enqueue(async () => {
++					const wheel = this.pendingWheel;
++					this.pendingWheel = void 0;
++					if (wheel === void 0) return;
++					await session.transport.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...wheel }, cdpSessionId, 8e3);
++					this.scheduleHumanRefresh(tabId);
++				});
 +				return;
++			}
 +			case "insertText":
-+				if (command.text.length > 0) {
-+					await session.transport.send("Input.insertText", { text: command.text }, cdpSessionId);
-+					session.tabs.refreshFrame(tabId).catch(() => void 0);
-+				}
++				if (command.text.length > 0) enqueue(async () => {
++					await session.transport.send("Input.insertText", { text: command.text }, cdpSessionId, 8e3);
++					this.scheduleHumanRefresh(tabId);
++				});
 +				return;
 +			case "keyDown":
 +			case "keyUp": {
@@ -794,14 +1235,14 @@
 +					if (typeof command.text === "string" && command.text.length > 0) {
 +						params.text = command.text;
 +						params.unmodifiedText = command.text;
-+					} else if (key === "Enter") {
++					} else if (key === "Enter" && (modifiers & 7) === 0) {
 +						params.text = "\r";
 +					}
 +				}
-+				await session.transport.send("Input.dispatchKeyEvent", params, cdpSessionId);
-+				if (command.inputType === "keyUp") {
-+					session.tabs.refreshFrame(tabId).catch(() => void 0);
-+				}
++				enqueue(async () => {
++					await session.transport.send("Input.dispatchKeyEvent", params, cdpSessionId, 8e3);
++					if (command.inputType === "keyUp") this.scheduleHumanRefresh(tabId);
++				});
 +				return;
 +			}
 +			default:
@@ -818,9 +1259,11 @@
 +				this.session = void 0;
 +				this.bindings.clear();
 +				this.displayedTabId = null;
-+				this.activeDialog = null;
-+				for (const off of this.hookUnsubscribers.splice(0)) try { off(); } catch {}
-+				this.broadcast({ v: 1, kind: "state", state: this.state() });
++this.activeDialog = null;
++this.humanControl = false;
++this.resetHumanInput();
++for (const off of this.hookUnsubscribers.splice(0)) try { off(); } catch {}
++this.broadcast({ v: 1, kind: "state", state: this.state() });
 +			};
 +			transport.socket.on("close", resetOnDrop);
 +			this.hookUnsubscribers.push(() => { try { transport.socket.off?.("close", resetOnDrop); } catch {} });
@@ -1175,7 +1618,16 @@
  		};
  		this.broadcast({
  			v: 1,
-@@ -3044,6 +3896,50 @@
+@@ -2915,7 +3963,7 @@
+ 	/** Report a failure to the panels without throwing at the caller. */
+ 	fail(code, error) {
+ 		const message = error instanceof Error ? error.message : String(error);
+-		this.lastError = message;
++if (!TRANSIENT_ERROR_CODES.has(code)) this.lastError = message;
+ 		this.broadcast({
+ 			v: 1,
+ 			kind: "error",
+@@ -3032,6 +4080,50 @@
  				}
  				writeJson(res, 200, { state: backend.state() });
  			}
@@ -1226,7 +1678,7 @@
  		}],
  		upgrade: {
  			path: BROWSER_VIEW_SOCKET_PATH,
-@@ -10767,6 +11663,26 @@
+@@ -10755,6 +11847,26 @@
  					enum: ["png", "jpeg"],
  					description: "Encoded image format; 'png' is lossless and the default."
  				},
@@ -1253,7 +1705,7 @@
  				tab_id: TAB_ID_PARAM
  			},
  			output: {
-@@ -10783,6 +11699,8 @@
+@@ -10771,6 +11883,8 @@
  							type: "string",
  							required: true
  						},
@@ -1262,7 +1714,7 @@
  						image: {
  							type: "object",
  							additionalProperties: false,
-@@ -10835,6 +11753,11 @@
+@@ -10823,6 +11937,11 @@
  				if (args.format !== void 0) request.format = args.format;
  				if (args.clip !== void 0) request.clip = args.clip;
  				if (args.scale !== void 0) request.scale = args.scale;
@@ -1274,7 +1726,7 @@
  				const shot = await service.screenshot(sessionIdOf(exec), args.tab_id, request);
  				const ref = await saveImage({
  					data: Buffer.from(shot.data, "base64"),
-@@ -10845,6 +11768,8 @@
+@@ -10833,6 +11952,8 @@
  					tabId: shot.tabId,
  					url: shot.url,
  					title: shot.title,
@@ -1283,7 +1735,7 @@
  					image: {
  						attachmentId: ref.attachmentId,
  						mediaType: ref.mediaType,
-@@ -11016,6 +11941,120 @@
+@@ -11004,6 +12125,120 @@
  			execute: async (args, exec) => {
  				return { closed: await service.closeOwnTabs(sessionIdOf(exec), args.tab_id) };
  			}
@@ -1404,7 +1856,7 @@
  		})
  	];
  }
-@@ -11094,8 +12133,17 @@
+@@ -11082,8 +12317,17 @@
  			dispose();
  		};
  	}, "browser-view: settings");

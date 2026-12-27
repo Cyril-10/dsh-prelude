@@ -25,7 +25,7 @@ for (const e of fs.readdirSync("/proc")) {
   if (!/^[0-9]+$/.test(e) || Number(e) === process.pid) continue;
   try {
     const cmd = fs.readFileSync(path.join("/proc", e, "cmdline"), "utf8");
-    if (cmd.includes("chrome-headless-shell") && cmd.includes("--user-data-dir=" + udd)) {
+    if (cmd.split("\0")[0].includes("chrome-headless-shell") && cmd.split("\0").includes("--user-data-dir=" + udd)) {
       alive = true;
       break;
     }

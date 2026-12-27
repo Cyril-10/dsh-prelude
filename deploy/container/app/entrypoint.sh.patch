@@ -1,0 +1,17 @@
+--- a/app/entrypoint.sh
++++ b/app/entrypoint.sh
+@@ -59,4 +59,13 @@
+ # ── 4. 启动代理（前台运行，保持容器存活）──────────────────────────
+ echo "[proxy] 启动代理：0.0.0.0:$PROXY_PORT -> 127.0.0.1:$DSH_PORT"
+ cd /app/proxy
+-exec node index.js
++# Do not exec: PID 1 must stay a shell so SIGTERM/SIGINT reach the trap below
++# (an exec'd node as PID 1 ignores SIGTERM, so `podman stop` waits 10s for SIGKILL).
++node index.js &
++PROXY_PID=$!
++on_term() {
++  kill "$PROXY_PID" 2>/dev/null || true
++  exit 0
++}
++trap on_term INT TERM
++wait "$PROXY_PID"

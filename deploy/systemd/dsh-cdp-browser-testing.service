@@ -11,7 +11,7 @@ Environment=DSH_CDP_TESTING_PORT=9226
 Environment=DSH_TESTING_PROFILE_DIR=/root/.dsh/browser-profile-testing
 EnvironmentFile=-%h/.config/dsh-browser.env
 ExecStart=/usr/bin/env ${CONTAINER_CLI} exec ${DSH_CONTAINER} ${DSH_CHROMIUM_ROOT}/launch-cdp-profile.sh ${DSH_CDP_TESTING_PORT} testing
-ExecStop=/usr/bin/env ${CONTAINER_CLI} exec ${DSH_CONTAINER} node -e 'const fs=require("fs"),p=require("path"),udd=process.argv[1];for(const e of fs.readdirSync("/proc")){if(!/^[0-9]+$/.test(e))continue;try{const c=fs.readFileSync(p.join("/proc",e,"cmdline"),"utf8");if(c.includes("chrome-headless-shell")&&c.includes("--user-data-dir="+udd)){try{process.kill(Number(e),"SIGTERM")}catch{}}}catch{}}' ${DSH_TESTING_PROFILE_DIR}
+ExecStop=/usr/bin/env ${CONTAINER_CLI} exec ${DSH_CONTAINER} node -e 'const fs=require("fs"),p=require("path"),udd=process.argv[1],nul=String.fromCharCode(0);for(const e of fs.readdirSync("/proc")){if(!/^[0-9]+$/.test(e)||Number(e)===process.pid)continue;try{const a=fs.readFileSync(p.join("/proc",e,"cmdline"),"utf8").split(nul);if(a[0].includes("chrome-headless-shell")&&a.includes("--user-data-dir="+udd)){try{process.kill(Number(e),"SIGTERM")}catch{}}}catch{}}' ${DSH_TESTING_PROFILE_DIR}
 Restart=always
 RestartSec=3
 

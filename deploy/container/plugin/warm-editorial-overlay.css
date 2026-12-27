@@ -1,4 +1,4 @@
-/* Optional UI overlay styles for dsh-browser-view */
+/* Warm Editorial UI overlay styles for dsh-browser-view */
 .mm_Yva_root {
   --bv-canvas: #FAF9F5;
   --bv-surface: #FDFCF9;
@@ -11,24 +11,13 @@
   --bv-accent-on-fill: #FDFCF9;
   --bv-accent-soft: #F6E6DF;
   --bv-accent-soft-ink: #7D3620;
+  --bv-danger-bg: #F6E6DF;
+  --bv-danger-ink: #7D3620;
+  --bv-danger-border: #A84F32;
+  --bv-shadow: rgba(20, 20, 19, 0.32);
 }
 
-@media (prefers-color-scheme: dark) {
-  .mm_Yva_root {
-    --bv-canvas: #141413;
-    --bv-surface: #1F1E1D;
-    --bv-ink: #FAF9F5;
-    --bv-muted: #A9A49C;
-    --bv-border: #33312E;
-    --bv-accent: #F4845F;
-    --bv-accent-ink: #F4845F;
-    --bv-accent-fill: #D97757;
-    --bv-accent-on-fill: #141413;
-    --bv-accent-soft: #35241E;
-    --bv-accent-soft-ink: #F7AD92;
-  }
-}
-
+body[data-ds-dark-theme] .mm_Yva_root,
 [data-theme="dark"] .mm_Yva_root,
 .dark .mm_Yva_root {
   --bv-canvas: #141413;
@@ -42,6 +31,10 @@
   --bv-accent-on-fill: #141413;
   --bv-accent-soft: #35241E;
   --bv-accent-soft-ink: #F7AD92;
+  --bv-danger-bg: #35241E;
+  --bv-danger-ink: #F7AD92;
+  --bv-danger-border: #F4845F;
+  --bv-shadow: rgba(20, 20, 19, 0.56);
 }
 
 [data-theme="light"] .mm_Yva_root {
@@ -56,6 +49,10 @@
   --bv-accent-on-fill: #FDFCF9;
   --bv-accent-soft: #F6E6DF;
   --bv-accent-soft-ink: #7D3620;
+  --bv-danger-bg: #F6E6DF;
+  --bv-danger-ink: #7D3620;
+  --bv-danger-border: #A84F32;
+  --bv-shadow: rgba(20, 20, 19, 0.32);
 }
 
 .bv_controlBtn {
@@ -312,6 +309,27 @@
   font-weight: 500;
 }
 
+.bv_errorBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  padding: 6px 10px;
+  background: var(--bv-danger-bg);
+  color: var(--bv-danger-ink);
+  border-bottom: 1px solid var(--bv-danger-border);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.bv_errorBannerText {
+  min-width: 0;
+  flex: 1 1 160px;
+  word-break: break-word;
+}
+
 .bv_dialogInput {
   box-sizing: border-box;
   min-width: 120px;
@@ -365,8 +383,25 @@
   cursor: crosshair;
 }
 
-.bv_stageActive:focus-visible {
+.bv_stageActive:focus-visible,
+.bv_stageActive:focus-within {
   box-shadow: 0 0 0 2px var(--bv-canvas), 0 0 0 4px var(--bv-accent-ink);
+}
+
+.bv_imeSink {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  left: -9999px;
+  top: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+  font-size: 16px;
+  resize: none;
+  overflow: hidden;
 }
 
 .bv_overlay {
@@ -389,7 +424,7 @@
   width: 20px;
   height: 20px;
   color: var(--bv-accent-fill);
-  filter: drop-shadow(0 1px 2px rgba(20, 20, 19, 0.32));
+  filter: drop-shadow(0 1px 2px var(--bv-shadow));
 }
 
 .bv_cursorBadge {
@@ -464,6 +499,7 @@
   .bv_pill,
   .bv_pillGroup,
   .bv_controlBanner,
+  .bv_errorBanner,
   .bv_dialogInput,
   .bv_stageActive,
   .bv_ripple,

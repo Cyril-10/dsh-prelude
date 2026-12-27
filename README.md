@@ -1,5 +1,6 @@
 # dsh-prelude
 
+[![Release: v1.4](https://img.shields.io/badge/release-v1.4-A84F32.svg)](https://github.com/Cyril-10/dsh-prelude/releases/tag/v1.4)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-A84F32.svg)](LICENSE)
 [![Upstream: browser-view 0.4.15](https://img.shields.io/badge/upstream-browser--view%200.4.15-5C5954.svg)](NOTICE)
 [![CDP: Loopback](https://img.shields.io/badge/CDP-127.0.0.1%3A9225%20%7C%209226-33312E.svg)](#architecture)

@@ -108,6 +108,9 @@ echo "Close the browser window (or press Ctrl+C) to return to headless container
   "${EXTRA_FLAGS[@]}" \
   --no-first-run \
   --no-default-browser-check \
+  --disable-backgrounding-occluded-windows \
+  --disable-renderer-backgrounding \
+  --disable-background-timer-throttling \
   --window-size=1280,840 \
   --remote-debugging-address="$CDP_HOST" \
   --remote-debugging-port="$PORT" \
