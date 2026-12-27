@@ -53,7 +53,7 @@ Here is what the right-hand **Browser** sidebar looks like once fully set up:
 |---|---|
 | ![Take control and Protect active on GitHub Trending](docs/assets/preview-cursor.png) | ![Built-in DSH Browser Home start page](docs/assets/preview-home.png) |
 
-*(Captured using the isolated **Testing** profile with no personal data, cookies, or chat history visible. `preview-home.png` shows the live start page from the container prior to applying the sanitized `home.html` diff.)*
+*(Captured using the isolated **Testing** profile with no personal data, cookies, or chat history visible.)*
 
 ---
 
