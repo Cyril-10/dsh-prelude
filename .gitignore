@@ -1,0 +1,19 @@
+# Never commit browser profiles, cookies, binaries, or temp artifacts
+browser-profile*/
+*.log
+node_modules/
+.DS_Store
+
+# Local environment overrides and private planning specs
+.env
+*.env
+!.env.example
+openspec/
+
+# Ignore stray images, but allow README/doc screenshots under docs/assets/
+*.png
+*.jpg
+*.jpeg
+!docs/assets/*.png
+!docs/assets/*.jpg
+!docs/assets/*.jpeg

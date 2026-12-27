@@ -1,0 +1,19 @@
+[Unit]
+Description=Clean testing headless Chromium CDP endpoint (Testing) for DSH browser-view
+After=network.target
+
+[Service]
+Type=simple
+Environment=CONTAINER_CLI=podman
+Environment=DSH_CONTAINER=dsh
+Environment=DSH_CHROMIUM_ROOT=/root/.dsh/chromium-bin
+Environment=DSH_CDP_TESTING_PORT=9226
+Environment=DSH_TESTING_PROFILE_DIR=/root/.dsh/browser-profile-testing
+EnvironmentFile=-%h/.config/dsh-browser.env
+ExecStart=/usr/bin/env ${CONTAINER_CLI} exec ${DSH_CONTAINER} ${DSH_CHROMIUM_ROOT}/launch-cdp-profile.sh ${DSH_CDP_TESTING_PORT} testing
+ExecStop=/usr/bin/env ${CONTAINER_CLI} exec ${DSH_CONTAINER} node -e 'const fs=require("fs"),p=require("path"),udd=process.argv[1];for(const e of fs.readdirSync("/proc")){if(!/^[0-9]+$/.test(e))continue;try{const c=fs.readFileSync(p.join("/proc",e,"cmdline"),"utf8");if(c.includes("chrome-headless-shell")&&c.includes("--user-data-dir="+udd)){try{process.kill(Number(e),"SIGTERM")}catch{}}}catch{}}' ${DSH_TESTING_PROFILE_DIR}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

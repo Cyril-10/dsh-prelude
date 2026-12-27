@@ -1,0 +1,14 @@
+# Template: install with `sed "s|@HOME@|$HOME|g" deploy/desktop/dsh-browser.desktop.in > ~/.local/share/applications/dsh-browser.desktop`
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=DSH Browser
+GenericName=Agent-Shared Browser
+Comment=Launch visible Chromium connected to DSH over loopback CDP
+Exec=@HOME@/.local/bin/dsh-browser-desktop.sh --desktop-entry
+Icon=@HOME@/.local/share/icons/hicolor/scalable/apps/dsh-browser.svg
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true
+StartupWMClass=Chromium
+Keywords=DSH;Browser;Chromium;Agent;CDP;

@@ -1,0 +1,880 @@
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -80,6 +80,39 @@
+ 			"panel.status.live": "实时",
+ 			"panel.mode.isolated": "隔离浏览器",
+ 			"panel.mode.real": "真实浏览器",
++			"panel.control.take": "接管操作",
++			"panel.control.release": "交回代理",
++			"panel.control.takeTitle": "接管浏览器鼠标与键盘（用于登录、验证码或手动调试）",
++			"panel.control.releaseTitle": "结束手动接管，将控制权交回 agent",
++			"panel.control.banner": "你已接管浏览器 — 可直接点击、滚动和输入；agent 操作已暂停。",
++			"panel.cursor.click": "点击",
++			"panel.cursor.type": "输入",
++			"panel.cursor.scroll": "滚动",
++			"panel.cursor.hover": "悬停",
++			"panel.nav.back": "后退",
++			"panel.nav.forward": "前进",
++			"panel.nav.reload": "刷新页面",
++			"panel.nav.newTab": "新标签页",
++			"panel.toolbar.screenshot": "下载当前截图（Shift+点击截取整页）",
++			"panel.toolbar.screenshotShort": "截图",
++			"panel.viewport.desktop": "桌面",
++			"panel.viewport.tablet": "平板",
++			"panel.viewport.mobile": "手机",
++			"panel.theme.light": "浅色",
++			"panel.theme.dark": "深色",
++			"panel.dialog.accept": "确定",
++			"panel.dialog.dismiss": "取消",
++			"panel.dialog.promptPlaceholder": "输入对话框内容",
++			"panel.downloads.title": "已捕获下载",
++			"panel.profile.personal": "个人",
++			"panel.profile.testing": "测试",
++			"panel.protect.on": "已保护",
++			"panel.protect.off": "保护",
++			"panel.protect.title": "保护当前标签页，防止 agent 覆盖导航或关闭",
++			"panel.tab.close": "关闭标签页",
++			"panel.zoom.out": "缩小页面",
++			"panel.zoom.in": "放大页面",
++			"panel.zoom.reset": "重置缩放为 100%",
+ 			"config.summary": "真实浏览器 CDP 连接设置",
+ 			"config.realBrowserEnabled": "使用真实浏览器（CDP）",
+ 			"config.realBrowserEnabled.hint": "开启后，所有 DSH 会话都能操作此浏览器中的全部标签页。",
+@@ -107,7 +140,7 @@
+ 		};
+ 		/** English dictionary, key-for-key complete against zh. */
+ 		const en = {
+-			"tab.title": "Browser view",
++			"tab.title": "Browser",
+ 			"guide.description": "Watch the page the agent is driving",
+ 			"panel.tab.untitled": "Untitled page",
+ 			"panel.url.empty": "No page open yet",
+@@ -123,6 +156,39 @@
+ 			"panel.status.live": "Live",
+ 			"panel.mode.isolated": "Isolated browser",
+ 			"panel.mode.real": "Real browser",
++			"panel.control.take": "Take control",
++			"panel.control.release": "Release",
++			"panel.control.takeTitle": "Take over mouse and keyboard (for logins, 2FA, or CAPTCHAs)",
++			"panel.control.releaseTitle": "Hand control back to the agent",
++			"panel.control.banner": "You have control — click, scroll, and type on the page. Agent actions are paused.",
++			"panel.cursor.click": "click",
++			"panel.cursor.type": "type",
++			"panel.cursor.scroll": "scroll",
++			"panel.cursor.hover": "hover",
++			"panel.nav.back": "Back",
++			"panel.nav.forward": "Forward",
++			"panel.nav.reload": "Reload page",
++			"panel.nav.newTab": "New tab",
++			"panel.toolbar.screenshot": "Download screenshot PNG (Shift+Click for full page)",
++			"panel.toolbar.screenshotShort": "Shot",
++			"panel.viewport.desktop": "Desktop",
++			"panel.viewport.tablet": "Tablet",
++			"panel.viewport.mobile": "Mobile",
++			"panel.theme.light": "Light",
++			"panel.theme.dark": "Dark",
++			"panel.dialog.accept": "Accept",
++			"panel.dialog.dismiss": "Dismiss",
++			"panel.dialog.promptPlaceholder": "Dialog prompt response",
++			"panel.downloads.title": "Captured downloads",
++			"panel.profile.personal": "Personal",
++			"panel.profile.testing": "Testing",
++			"panel.protect.on": "Protected",
++			"panel.protect.off": "Protect",
++			"panel.protect.title": "Protect this tab so agents cannot navigate over or close it",
++			"panel.tab.close": "Close tab",
++			"panel.zoom.out": "Zoom out",
++			"panel.zoom.in": "Zoom in",
++			"panel.zoom.reset": "Reset zoom to 100%",
+ 			"config.summary": "Real-browser CDP connection settings",
+ 			"config.realBrowserEnabled": "Use a real browser (CDP)",
+ 			"config.realBrowserEnabled.hint": "When enabled, every DSH session can operate every tab in this browser.",
+@@ -252,7 +318,8 @@
+ 				title: candidate.title,
+ 				loading: candidate.loading,
+ 				...typeof candidate.sessionId === "string" ? { sessionId: candidate.sessionId } : {},
+-				...candidate.origin === "created" || candidate.origin === "adopted" ? { origin: candidate.origin } : {}
++				...candidate.origin === "created" || candidate.origin === "adopted" ? { origin: candidate.origin } : {},
++				...typeof candidate.protected === "boolean" ? { protected: candidate.protected } : {}
+ 			};
+ 		}
+ 		/** Narrow the panel state from the wire. */
+@@ -274,7 +341,15 @@
+ 				running: candidate.running,
+ 				...candidate.mode === "isolated" || candidate.mode === "cdp" ? { mode: candidate.mode } : {},
+ 				...typeof candidate.cdpEndpoint === "string" ? { cdpEndpoint: candidate.cdpEndpoint } : {},
+-				...typeof candidate.message === "string" ? { message: candidate.message } : {}
++				...typeof candidate.message === "string" ? { message: candidate.message } : {},
++				...typeof candidate.humanControl === "boolean" ? { humanControl: candidate.humanControl } : {},
++				...candidate.activeDialog && typeof candidate.activeDialog === "object" ? { activeDialog: candidate.activeDialog } : { activeDialog: null },
++				...typeof candidate.viewportPreset === "string" ? { viewportPreset: candidate.viewportPreset } : {},
++				...typeof candidate.colorScheme === "string" ? { colorScheme: candidate.colorScheme } : {},
++				...typeof candidate.downloadDir === "string" ? { downloadDir: candidate.downloadDir } : {},
++				...typeof candidate.downloadsCount === "number" ? { downloadsCount: candidate.downloadsCount } : {},
++				...typeof candidate.activeProfile === "string" ? { activeProfile: candidate.activeProfile } : {},
++				...typeof candidate.pageZoom === "number" ? { pageZoom: candidate.pageZoom } : {}
+ 			};
+ 		}
+ 		/**
+@@ -337,6 +412,20 @@
+ 						}
+ 					};
+ 				}
++				case "cursor":
++					if (typeof candidate.tabId !== "string") return null;
++					if (typeof candidate.x !== "number" || typeof candidate.y !== "number") return null;
++					if (typeof candidate.actionKind !== "string") return null;
++					return {
++						v: 1,
++						kind: "cursor",
++						tabId: candidate.tabId,
++						x: candidate.x,
++						y: candidate.y,
++						actionKind: candidate.actionKind,
++						...typeof candidate.label === "string" ? { label: candidate.label } : {},
++						...typeof candidate.at === "number" ? { at: candidate.at } : { at: Date.now() }
++					};
+ 				case "error":
+ 					if (typeof candidate.code !== "string" || typeof candidate.message !== "string") return null;
+ 					return {
+@@ -376,6 +465,7 @@
+ 			let timer = null;
+ 			const pending = [];
+ 			const lastSeqByTab = /* @__PURE__ */ new Map();
++			let lastSourceKey = "";
+ 			/** Publish a phase change once. */
+ 			const setStatus = (next) => {
+ 				if (status === next) return;
+@@ -396,9 +486,15 @@
+ 			const dispatch = (event) => {
+ 				switch (event.kind) {
+ 					case "hello":
+-					case "state":
++					case "state": {
++						const sourceKey = `${event.state.mode ?? ""}|${event.state.activeProfile ?? ""}|${event.state.cdpEndpoint ?? ""}`;
++						if (lastSourceKey !== "" && sourceKey !== lastSourceKey) {
++							lastSeqByTab.clear();
++						}
++						lastSourceKey = sourceKey;
+ 						handlers.onState(event.state);
+ 						return;
++					}
+ 					case "frame": {
+ 						const previous = lastSeqByTab.get(event.tabId);
+ 						if (previous !== void 0 && event.seq <= previous) return;
+@@ -415,6 +511,16 @@
+ 					case "action":
+ 						handlers.onAction(event.trace);
+ 						return;
++					case "cursor":
++						handlers.onCursor?.({
++							tabId: event.tabId,
++							x: event.x,
++							y: event.y,
++							actionKind: event.actionKind,
++							label: event.label,
++							at: event.at
++						});
++						return;
+ 					case "error":
+ 						handlers.onError(event.code, event.message);
+ 						return;
+@@ -515,7 +621,7 @@
+ 			const tag = document.createElement("style");
+ 			tag.dataset.plugin = "@linxin666/dsh-client-ui-browser-view";
+ 			tag.dataset.pluginCss = tagId$2;
+-			tag.textContent = css$2;
++			tag.textContent = css$2 + "\n" + "/* Optional UI overlay styles for dsh-browser-view */\n.mm_Yva_root {\n  --bv-canvas: #FAF9F5;\n  --bv-surface: #FDFCF9;\n  --bv-ink: #141413;\n  --bv-muted: #5C5954;\n  --bv-border: #E5E2DC;\n  --bv-accent: #D97757;\n  --bv-accent-ink: #A84F32;\n  --bv-accent-fill: #A84F32;\n  --bv-accent-on-fill: #FDFCF9;\n  --bv-accent-soft: #F6E6DF;\n  --bv-accent-soft-ink: #7D3620;\n}\n\n@media (prefers-color-scheme: dark) {\n  .mm_Yva_root {\n    --bv-canvas: #141413;\n    --bv-surface: #1F1E1D;\n    --bv-ink: #FAF9F5;\n    --bv-muted: #A9A49C;\n    --bv-border: #33312E;\n    --bv-accent: #F4845F;\n    --bv-accent-ink: #F4845F;\n    --bv-accent-fill: #D97757;\n    --bv-accent-on-fill: #141413;\n    --bv-accent-soft: #35241E;\n    --bv-accent-soft-ink: #F7AD92;\n  }\n}\n\n[data-theme=\"dark\"] .mm_Yva_root,\n.dark .mm_Yva_root {\n  --bv-canvas: #141413;\n  --bv-surface: #1F1E1D;\n  --bv-ink: #FAF9F5;\n  --bv-muted: #A9A49C;\n  --bv-border: #33312E;\n  --bv-accent: #F4845F;\n  --bv-accent-ink: #F4845F;\n  --bv-accent-fill: #D97757;\n  --bv-accent-on-fill: #141413;\n  --bv-accent-soft: #35241E;\n  --bv-accent-soft-ink: #F7AD92;\n}\n\n[data-theme=\"light\"] .mm_Yva_root {\n  --bv-canvas: #FAF9F5;\n  --bv-surface: #FDFCF9;\n  --bv-ink: #141413;\n  --bv-muted: #5C5954;\n  --bv-border: #E5E2DC;\n  --bv-accent: #D97757;\n  --bv-accent-ink: #A84F32;\n  --bv-accent-fill: #A84F32;\n  --bv-accent-on-fill: #FDFCF9;\n  --bv-accent-soft: #F6E6DF;\n  --bv-accent-soft-ink: #7D3620;\n}\n\n.bv_controlBtn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 9px;\n  flex: none;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n  color: var(--bv-ink);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_controlBtn:hover:not(:disabled) {\n    background: var(--bv-accent-soft);\n    color: var(--bv-accent-soft-ink);\n    border-color: var(--bv-accent);\n  }\n}\n\n.bv_controlBtn:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 2px;\n}\n\n.bv_controlBtn:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.bv_controlBtnActive {\n  background: var(--bv-accent-fill);\n  color: var(--bv-accent-on-fill);\n  border-color: var(--bv-accent-fill);\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_controlBtnActive:hover:not(:disabled) {\n    background: var(--bv-accent-ink);\n    color: var(--bv-accent-on-fill);\n    border-color: var(--bv-accent-ink);\n  }\n}\n\n.bv_iconBtn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  flex: none;\n  padding: 0;\n  border-radius: 6px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_iconBtn:hover:not(:disabled) {\n    background: var(--bv-accent-soft);\n    color: var(--bv-accent-soft-ink);\n  }\n}\n\n.bv_iconBtn:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 2px;\n}\n\n.bv_iconBtn:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.bv_subbar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n  padding: 4px 8px;\n  border-bottom: 1px solid var(--bv-border);\n  background: var(--bv-canvas);\n  color: var(--bv-muted);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n.bv_subbarSpacer {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.bv_subbarStatus {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  color: var(--bv-muted);\n  font-size: 11px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bv_pillGroup {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  padding: 1px;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n}\n\n.bv_pill {\n  height: 20px;\n  padding: 0 7px;\n  border: 0;\n  border-radius: 5px;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_pill:hover:not(:disabled) {\n    color: var(--bv-ink);\n  }\n}\n\n.bv_pill:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.bv_pillActive {\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  padding: 2px 6px;\n  border-radius: 999px;\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n  font-size: 11px;\n  font-weight: 500;\n  font-variant-numeric: tabular-nums;\n}\n\n.bv_tabWrap {\n  display: inline-flex;\n  align-items: center;\n  flex: none;\n  max-width: 190px;\n  height: 24px;\n  border-radius: 6px;\n  background: transparent;\n  transition: background-color 140ms ease;\n}\n\n.bv_tabWrapActive {\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_tabWrap .mm_Yva_tab {\n  max-width: 158px;\n  padding-right: 4px;\n  background: transparent;\n}\n\n.bv_tabWrapActive .mm_Yva_tab {\n  color: var(--bv-accent-soft-ink);\n}\n\n.bv_tabClose {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 18px;\n  height: 18px;\n  margin-right: 3px;\n  padding: 0;\n  flex: none;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: var(--bv-muted);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n@media (hover: hover) and (pointer: fine) {\n  .bv_tabClose:hover:not(:disabled) {\n    background: var(--bv-accent-fill);\n    color: var(--bv-accent-on-fill);\n  }\n}\n\n.bv_tabClose:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.bv_zoomLabel {\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-variant-numeric: tabular-nums;\n  min-width: 38px;\n  text-align: center;\n}\n\n.bv_controlBanner {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex: none;\n  padding: 6px 10px;\n  background: var(--bv-accent-soft);\n  color: var(--bv-accent-soft-ink);\n  border-bottom: 1px solid var(--bv-border);\n  font-size: 12px;\n  line-height: 16px;\n}\n\n.bv_controlBannerText {\n  min-width: 0;\n  font-weight: 500;\n}\n\n.bv_dialogInput {\n  box-sizing: border-box;\n  min-width: 120px;\n  flex: 1 1 140px;\n  height: 28px;\n  padding: 0 8px;\n  border-radius: 6px;\n  border: 1px solid var(--bv-border);\n  background: var(--bv-surface);\n  color: var(--bv-ink);\n  font-size: 12px;\n}\n\n.bv_dialogInput:focus-visible {\n  outline: 2px solid var(--bv-accent-ink);\n  outline-offset: 1px;\n}\n\n.mm_Yva_content {\n  container-type: size;\n  align-items: center;\n  justify-content: center;\n  padding: 8px;\n  box-sizing: border-box;\n  overflow: hidden;\n}\n\n.bv_stage {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  max-width: 100%;\n  max-height: 100%;\n  line-height: 0;\n  border-radius: 4px;\n  outline: none;\n}\n\n.bv_stage .mm_Yva_frame {\n  max-width: 100cqw;\n  max-height: 100cqh;\n  width: auto;\n  height: auto;\n  margin: 0;\n  object-fit: contain;\n}\n\n.bv_stageActive {\n  box-shadow: 0 0 0 2px var(--bv-accent-ink);\n  cursor: crosshair;\n}\n\n.bv_stageActive:focus-visible {\n  box-shadow: 0 0 0 2px var(--bv-canvas), 0 0 0 4px var(--bv-accent-ink);\n}\n\n.bv_overlay {\n  position: absolute;\n  inset: 0;\n  pointer-events: none;\n  overflow: hidden;\n}\n\n.bv_cursor {\n  position: absolute;\n  z-index: 4;\n  transform: translate(-2px, -2px);\n  transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;\n  will-change: left, top, opacity;\n}\n\n.bv_cursorArrow {\n  display: block;\n  width: 20px;\n  height: 20px;\n  color: var(--bv-accent-fill);\n  filter: drop-shadow(0 1px 2px rgba(20, 20, 19, 0.32));\n}\n\n.bv_cursorBadge {\n  position: absolute;\n  left: 14px;\n  top: 14px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  background: var(--bv-accent-fill);\n  color: var(--bv-accent-on-fill);\n  font-size: 10px;\n  font-weight: 500;\n  line-height: 1.3;\n  white-space: nowrap;\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n\n@keyframes bvRipplePulse {\n  0% {\n    width: 10px;\n    height: 10px;\n    opacity: 0.92;\n  }\n  100% {\n    width: 52px;\n    height: 52px;\n    opacity: 0;\n  }\n}\n\n.bv_ripple {\n  position: absolute;\n  z-index: 3;\n  border-radius: 999px;\n  border: 2.5px solid var(--bv-accent);\n  background: rgba(217, 119, 87, 0.16);\n  transform: translate(-50%, -50%);\n  pointer-events: none;\n  animation: bvRipplePulse 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;\n}\n\n@media (pointer: coarse) {\n  .bv_controlBtn,\n  .bv_iconBtn,\n  .bv_pill,\n  .bv_tabClose {\n    min-height: 44px;\n    min-width: 44px;\n    font-size: 13px;\n  }\n  .bv_dialogInput {\n    min-height: 44px;\n    font-size: 16px;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bv_cursor {\n    transition: opacity 160ms ease;\n  }\n  .bv_ripple {\n    animation: none;\n    width: 30px;\n    height: 30px;\n    opacity: 0.85;\n  }\n}\n\n@media (forced-colors: active) {\n  .bv_controlBtn,\n  .bv_iconBtn,\n  .bv_pill,\n  .bv_pillGroup,\n  .bv_controlBanner,\n  .bv_dialogInput,\n  .bv_stageActive,\n  .bv_ripple,\n  .bv_cursorBadge,\n  .bv_badge,\n  .bv_tabClose {\n    border: 1px solid ButtonText;\n    forced-color-adjust: auto;\n  }\n}\n";
+ 			document.head.appendChild(tag);
+ 		}
+ 		var panel_module_css_default = {
+@@ -606,7 +712,17 @@
+ 			const [traces, setTraces] = (0, react.useState)([]);
+ 			const [error, setError] = (0, react.useState)(null);
+ 			const [status, setStatus] = (0, react.useState)("connecting");
++			const [cursor, setCursor] = (0, react.useState)(null);
++			const [ripples, setRipples] = (0, react.useState)([]);
+ 			const socketRef = (0, react.useRef)(null);
++			const stageRef = (0, react.useRef)(null);
++			const imgRef = (0, react.useRef)(null);
++			const lastMoveAtRef = (0, react.useRef)(0);
++			const cursorTimerRef = (0, react.useRef)(null);
++			const rippleSeqRef = (0, react.useRef)(0);
++			const [urlDraft, setUrlDraft] = (0, react.useState)("");
++			const [editingUrl, setEditingUrl] = (0, react.useState)(false);
++			const [dialogPrompt, setDialogPrompt] = (0, react.useState)("");
+ 			/** Last active tab seen in a state push; a tab switch invalidates the picture. */
+ 			const lastActiveTabRef = (0, react.useRef)(null);
+ 			/** Browser source seen in the last state push; a source switch invalidates it too. */
+@@ -625,10 +741,11 @@
+ 						setStatus(next);
+ 					},
+ 					onState: (next) => {
+-						if (lastSourceRef.current.mode !== next.mode || lastSourceRef.current.cdpEndpoint !== next.cdpEndpoint) {
++						if (lastSourceRef.current.mode !== next.mode || lastSourceRef.current.cdpEndpoint !== next.cdpEndpoint || lastSourceRef.current.activeProfile !== next.activeProfile) {
+ 							lastSourceRef.current = {
+ 								mode: next.mode,
+-								cdpEndpoint: next.cdpEndpoint
++								cdpEndpoint: next.cdpEndpoint,
++								activeProfile: next.activeProfile
+ 							};
+ 							lastActiveTabRef.current = next.activeTabId;
+ 							setFrame(null);
+@@ -646,6 +763,18 @@
+ 					onAction: (trace) => {
+ 						setTraces((current) => [trace, ...current].slice(0, TRACE_LIMIT));
+ 					},
++					onCursor: (next) => {
++						setCursor(next);
++						const id = ++rippleSeqRef.current;
++						setRipples((prev) => [...prev.slice(-3), { id, ...next }]);
++						setTimeout(() => {
++							setRipples((prev) => prev.filter((item) => item.id !== id));
++						}, 820);
++						if (cursorTimerRef.current !== null) clearTimeout(cursorTimerRef.current);
++						cursorTimerRef.current = setTimeout(() => {
++							setCursor((cur) => (cur && cur.at === next.at ? null : cur));
++						}, 3500);
++					},
+ 					onError: (code, message) => {
+ 						setError({
+ 							code,
+@@ -655,6 +784,7 @@
+ 				});
+ 				socketRef.current = instance;
+ 				return () => {
++					if (cursorTimerRef.current !== null) clearTimeout(cursorTimerRef.current);
+ 					socketRef.current = null;
+ 					instance.close();
+ 				};
+@@ -671,8 +801,178 @@
+ 			const statusLabel = status !== "open" ? t("panel.status.connecting") : loading ? t("panel.status.loading") : t("panel.status.live");
+ 			const dotState = status !== "open" ? "idle" : loading ? "ongoing" : "done";
+ 			const modeLabel = state.mode === "cdp" ? t("panel.mode.real") : t("panel.mode.isolated");
++			const humanControl = state.humanControl === true;
++			const toggleControl = () => {
++				const next = !humanControl;
++				socketRef.current?.send({
++					v: 1,
++					kind: "take-control",
++					active: next
++				});
++				if (next) {
++					setTimeout(() => stageRef.current?.focus(), 20);
++				}
++			};
++			const mapPoint = (event) => {
++				const img = imgRef.current;
++				if (!img || !visibleFrame) return null;
++				const rect = img.getBoundingClientRect();
++				if (rect.width <= 0 || rect.height <= 0) return null;
++				const x = Math.max(0, Math.min(visibleFrame.width, Math.round(((event.clientX - rect.left) / rect.width) * visibleFrame.width)));
++				const y = Math.max(0, Math.min(visibleFrame.height, Math.round(((event.clientY - rect.top) / rect.height) * visibleFrame.height)));
++				return { x, y };
++			};
++			const keyModifiers = (event) => (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
++			const mouseButtonName = (button) => (button === 2 ? "right" : button === 1 ? "middle" : "left");
++			const handleMouseMove = (event) => {
++				if (!humanControl) return;
++				const now = Date.now();
++				if (now - lastMoveAtRef.current < 50) return;
++				lastMoveAtRef.current = now;
++				const pt = mapPoint(event);
++				if (!pt) return;
++				socketRef.current?.send({
++					v: 1,
++					kind: "human-input",
++					inputType: "mouseMoved",
++					x: pt.x,
++					y: pt.y,
++					buttons: event.buttons,
++					modifiers: keyModifiers(event)
++				});
++			};
++			const handleMouseDown = (event) => {
++				if (!humanControl) return;
++				event.preventDefault();
++				stageRef.current?.focus();
++				const pt = mapPoint(event);
++				if (!pt) return;
++				socketRef.current?.send({
++					v: 1,
++					kind: "human-input",
++					inputType: "mousePressed",
++					x: pt.x,
++					y: pt.y,
++					button: mouseButtonName(event.button),
++					buttons: event.buttons || 1,
++					clickCount: event.detail || 1,
++					modifiers: keyModifiers(event)
++				});
++			};
++			const handleMouseUp = (event) => {
++				if (!humanControl) return;
++				event.preventDefault();
++				const pt = mapPoint(event);
++				if (!pt) return;
++				socketRef.current?.send({
++					v: 1,
++					kind: "human-input",
++					inputType: "mouseReleased",
++					x: pt.x,
++					y: pt.y,
++					button: mouseButtonName(event.button),
++					buttons: event.buttons,
++					clickCount: event.detail || 1,
++					modifiers: keyModifiers(event)
++				});
++			};
++			const handleWheel = (event) => {
++				if (!humanControl) return;
++				event.preventDefault();
++				const pt = mapPoint(event);
++				if (!pt) return;
++				socketRef.current?.send({
++					v: 1,
++					kind: "human-input",
++					inputType: "mouseWheel",
++					x: pt.x,
++					y: pt.y,
++					deltaX: Math.round(event.deltaX),
++					deltaY: Math.round(event.deltaY),
++					modifiers: keyModifiers(event)
++				});
++			};
++			const handleKey = (inputType) => (event) => {
++				if (!humanControl) return;
++				if (inputType === "keyDown" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
++					return;
++				}
++				event.preventDefault();
++				event.stopPropagation();
++				const text = inputType === "keyDown" && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey ? event.key : void 0;
++				socketRef.current?.send({
++					v: 1,
++					kind: "human-input",
++					inputType,
++					key: event.key,
++					code: event.code,
++					keyCode: event.keyCode,
++					modifiers: keyModifiers(event),
++					...text !== void 0 ? { text } : {}
++				});
++			};
++			const handlePaste = (event) => {
++				if (!humanControl) return;
++				const text = event.clipboardData?.getData("text/plain");
++				if (!text) return;
++				event.preventDefault();
++				socketRef.current?.send({
++					v: 1,
++					kind: "human-input",
++					inputType: "insertText",
++					text
++				});
++			};
++			const activeCursor = cursor !== null && activeTab !== null && cursor.tabId === activeTab.id ? cursor : null;
++			const activeRipples = activeTab !== null ? ripples.filter((r) => r.tabId === activeTab.id) : [];
+ 			const pageTitle = activeTab === null || activeTab.title.length === 0 ? void 0 : activeTab.title;
+-			const url = activeTab?.url ?? "";
++			const rawUrl = activeTab?.url ?? "";
++			const url = rawUrl.startsWith("data:text/html") && activeTab?.title === "DSH Browser Home" ? "dsh://home" : rawUrl;
++			const activeDialog = state.activeDialog ?? null;
++			const viewportPreset = state.viewportPreset ?? "desktop";
++			const colorScheme = state.colorScheme ?? "no-preference";
++			const downloadsCount = state.downloadsCount ?? 0;
++			const activeProfile = state.activeProfile ?? "personal";
++			const activeTabProtected = activeTab?.protected === true;
++			const pageZoom = state.pageZoom ?? 1;
++			const ZOOM_STEPS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
++			const stepZoom = (dir) => {
++				const eps = 0.01;
++				let next = pageZoom;
++				if (dir > 0) {
++					next = ZOOM_STEPS.find((z) => z > pageZoom + eps) ?? 2;
++				} else if (dir < 0) {
++					next = [...ZOOM_STEPS].reverse().find((z) => z < pageZoom - eps) ?? 0.5;
++				} else {
++					next = 1;
++				}
++				socketRef.current?.send({ v: 1, kind: "set-zoom", zoom: next });
++			};
++			(0, react.useEffect)(() => {
++				if (!editingUrl) setUrlDraft(url);
++			}, [url, editingUrl]);
++			(0, react.useEffect)(() => {
++				if (activeDialog !== null) setDialogPrompt(activeDialog.defaultPrompt ?? "");
++			}, [activeDialog?.at]);
++			const submitUrl = (override) => {
++				const target = (typeof override === "string" ? override : urlDraft).trim();
++				if (target.length === 0) return;
++				setError(null);
++				setEditingUrl(false);
++				socketRef.current?.send({ v: 1, kind: "navigate-url", url: target });
++			};
++			const downloadScreenshot = (fullPage) => {
++				const qs = new URLSearchParams();
++				if (activeTab?.id) qs.set("tabId", activeTab.id);
++				if (fullPage) qs.set("full", "1");
++				const href = `/api/dsh-browser-view/screenshot?${qs.toString()}`;
++				const a = document.createElement("a");
++				a.href = href;
++				a.download = `browser-view-${Date.now()}.png`;
++				document.body.appendChild(a);
++				a.click();
++				a.remove();
++			};
+ 			(0, react.useEffect)(() => {
+ 				liveTitle?.set(sessionId, pageTitle);
+ 				return () => {
+@@ -692,49 +992,95 @@
+ 						className: panel_module_css_default.toolbar,
+ 						"data-dsh-part": BROWSER_VIEW_PARTS.toolbar,
+ 						children: [
+-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: "bv_iconBtn",
++								title: t("panel.nav.back"),
++								"aria-label": t("panel.nav.back"),
++								disabled: activeTab === null || status !== "open",
++								onClick: () => { setError(null); socketRef.current?.send({ v: 1, kind: "history-back" }); },
++								children: "←"
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: "bv_iconBtn",
++								title: t("panel.nav.forward"),
++								"aria-label": t("panel.nav.forward"),
++								disabled: activeTab === null || status !== "open",
++								onClick: () => { setError(null); socketRef.current?.send({ v: 1, kind: "history-forward" }); },
++								children: "→"
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: "bv_iconBtn",
++								title: t("panel.nav.reload"),
++								"aria-label": t("panel.nav.reload"),
++								disabled: activeTab === null || status !== "open",
++								onClick: () => { setError(null); socketRef.current?.send({ v: 1, kind: "reload" }); },
++								children: "↻"
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("form", {
+ 								className: panel_module_css_default.addressBox,
+ 								"data-dsh-part": BROWSER_VIEW_PARTS.address,
++								onSubmit: (event) => {
++									event.preventDefault();
++									const inputEl = event.currentTarget.querySelector("input");
++									const target = (editingUrl ? urlDraft : (inputEl ? inputEl.value : urlDraft)).trim();
++									if (target.length > 0) submitUrl(target);
++									inputEl?.blur();
++								},
+ 								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+ 									className: panel_module_css_default.address,
+ 									type: "text",
+-									readOnly: true,
+-									value: url,
++									inputMode: "url",
++									enterKeyHint: "go",
++									value: editingUrl ? urlDraft : url,
+ 									title: url.length > 0 ? url : void 0,
+ 									placeholder: t("panel.url.empty"),
+ 									"aria-label": t("panel.address.label"),
+ 									spellCheck: false,
++									autoComplete: "off",
+ 									onFocus: (event) => {
++										setEditingUrl(true);
++										setUrlDraft(url);
+ 										event.currentTarget.select();
+ 									},
+-									onClick: (event) => {
+-										event.currentTarget.select();
++									onBlur: () => {
++										setEditingUrl(false);
++									},
++									onChange: (event) => {
++										setUrlDraft(event.target.value);
++									},
++									onKeyDown: (event) => {
++										if (event.nativeEvent?.isComposing && event.key === "Enter") {
++											event.preventDefault();
++											return;
++										}
++										if (event.key === "Escape") {
++											setEditingUrl(false);
++											setUrlDraft(url);
++											event.currentTarget.blur();
++										}
+ 									}
+ 								})
+ 							}),
+-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+-								className: panel_module_css_default.status,
+-								"data-dsh-part": BROWSER_VIEW_PARTS.status,
+-								"aria-live": "polite",
+-								title: state.cdpEndpoint ?? modeLabel,
+-								children: [
+-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+-										state: dotState,
+-										size: 10
+-									}),
+-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+-										className: panel_module_css_default.statusText,
+-										children: statusLabel
+-									}),
+-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+-										className: panel_module_css_default.mode,
+-										children: modeLabel
+-									}),
+-									state.mode === "cdp" && state.cdpEndpoint !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+-										className: panel_module_css_default.endpoint,
+-										children: state.cdpEndpoint
+-									})
+-								]
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: "bv_controlBtn",
++								disabled: activeTab === null || status !== "open",
++								title: t("panel.toolbar.screenshot"),
++								"aria-label": t("panel.toolbar.screenshot"),
++								onClick: (event) => downloadScreenshot(event.shiftKey),
++								children: t("panel.toolbar.screenshotShort")
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: cx("bv_controlBtn", humanControl && "bv_controlBtnActive"),
++								"aria-pressed": humanControl,
++								disabled: activeTab === null || status !== "open",
++								title: humanControl ? t("panel.control.releaseTitle") : t("panel.control.takeTitle"),
++								onClick: toggleControl,
++								children: humanControl ? t("panel.control.release") : t("panel.control.take")
+ 							}),
+ 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+ 								type: "button",
+@@ -743,6 +1089,7 @@
+ 								"aria-label": t("panel.toolbar.refresh"),
+ 								disabled: activeTab === null,
+ 								onClick: () => {
++									setError(null);
+ 									socketRef.current?.send({
+ 										v: 1,
+ 										kind: "request-frame"
+@@ -752,26 +1099,225 @@
+ 							})
+ 						]
+ 					}),
+-					state.tabs.length > 1 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
++					state.tabs.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+ 						className: panel_module_css_default.tabs,
+ 						role: "tablist",
+ 						"data-dsh-part": BROWSER_VIEW_PARTS.tabs,
+-						children: state.tabs.map((tab) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+-							type: "button",
+-							role: "tab",
+-							"aria-selected": tab.id === state.activeTabId,
+-							className: cx(panel_module_css_default.tab, tab.id === state.activeTabId && panel_module_css_default.tabActive),
+-							title: tab.url,
+-							onClick: () => {
+-								socketRef.current?.send({
+-									v: 1,
+-									kind: "select-tab",
+-									tabId: tab.id
+-								});
+-							},
+-							children: tab.title.length > 0 ? tab.title : t("panel.tab.untitled")
++						children: state.tabs.map((tab) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++							className: cx("bv_tabWrap", tab.id === state.activeTabId && "bv_tabWrapActive"),
++							children: [
++								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++									type: "button",
++									role: "tab",
++									"aria-selected": tab.id === state.activeTabId,
++									className: cx(panel_module_css_default.tab, tab.id === state.activeTabId && panel_module_css_default.tabActive),
++									title: tab.url.startsWith("data:text/html") && tab.title === "DSH Browser Home" ? "dsh://home" : tab.url,
++									onClick: () => {
++										socketRef.current?.send({
++											v: 1,
++											kind: "select-tab",
++											tabId: tab.id
++										});
++									},
++									children: `${tab.protected ? "🔒 " : ""}${tab.title.length > 0 ? tab.title : t("panel.tab.untitled")}`
++								}),
++								!tab.protected && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++									type: "button",
++									className: "bv_tabClose",
++									title: t("panel.tab.close"),
++									"aria-label": `${t("panel.tab.close")}: ${tab.title.length > 0 ? tab.title : t("panel.tab.untitled")}`,
++									onClick: (event) => {
++										event.stopPropagation();
++										socketRef.current?.send({
++											v: 1,
++											kind: "close-tab",
++											tabId: tab.id
++										});
++									},
++									children: "×"
++								})
++							]
+ 						}, tab.id))
+ 					}),
++					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++						className: "bv_subbar",
++						children: [
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
++								className: "bv_pillGroup",
++								role: "group",
++								"aria-label": "Browser profile",
++								children: ["personal", "testing"].map((prof) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++									type: "button",
++									className: cx("bv_pill", activeProfile === prof && "bv_pillActive"),
++									disabled: status !== "open",
++									"aria-pressed": activeProfile === prof,
++									title: prof === "personal" ? "Personal persistent logins (9225)" : "Clean testing profile (9226)",
++									onClick: () => socketRef.current?.send({ v: 1, kind: "switch-profile", profile: prof }),
++									children: t(`panel.profile.${prof}`)
++								}, prof))
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
++								className: "bv_pillGroup",
++								role: "group",
++								"aria-label": "Viewport preset",
++								children: ["desktop", "tablet", "mobile"].map((preset) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++									type: "button",
++									className: cx("bv_pill", viewportPreset === preset && "bv_pillActive"),
++									disabled: activeTab === null || status !== "open",
++									"aria-pressed": viewportPreset === preset,
++									onClick: () => socketRef.current?.send({ v: 1, kind: "set-viewport", preset }),
++									children: t(`panel.viewport.${preset}`)
++								}, preset))
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++								className: "bv_pillGroup",
++								role: "group",
++								"aria-label": "Color scheme",
++								children: [
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: cx("bv_pill", colorScheme === "light" && "bv_pillActive"),
++										disabled: activeTab === null || status !== "open",
++										"aria-pressed": colorScheme === "light",
++										onClick: () => socketRef.current?.send({ v: 1, kind: "set-viewport", colorScheme: "light" }),
++										children: t("panel.theme.light")
++									}),
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: cx("bv_pill", colorScheme === "dark" && "bv_pillActive"),
++										disabled: activeTab === null || status !== "open",
++										"aria-pressed": colorScheme === "dark",
++										onClick: () => socketRef.current?.send({ v: 1, kind: "set-viewport", colorScheme: "dark" }),
++										children: t("panel.theme.dark")
++									})
++								]
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++								className: "bv_pillGroup",
++								role: "group",
++								"aria-label": "Page zoom",
++								children: [
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: "bv_pill",
++										disabled: activeTab === null || status !== "open" || pageZoom <= 0.5,
++										title: t("panel.zoom.out"),
++										"aria-label": t("panel.zoom.out"),
++										onClick: () => stepZoom(-1),
++										children: "−"
++									}),
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: cx("bv_pill bv_zoomLabel", pageZoom !== 1 && "bv_pillActive"),
++										disabled: activeTab === null || status !== "open",
++										title: t("panel.zoom.reset"),
++										"aria-label": t("panel.zoom.reset"),
++										onClick: () => stepZoom(0),
++										children: `${Math.round(pageZoom * 100)}%`
++									}),
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: "bv_pill",
++										disabled: activeTab === null || status !== "open" || pageZoom >= 2,
++										title: t("panel.zoom.in"),
++										"aria-label": t("panel.zoom.in"),
++										onClick: () => stepZoom(1),
++										children: "+"
++									})
++								]
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: "bv_subbarSpacer" }),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
++								className: "bv_subbarStatus",
++								"data-dsh-part": BROWSER_VIEW_PARTS.status,
++								"aria-live": "polite",
++								title: state.cdpEndpoint ? `${modeLabel} · ${state.cdpEndpoint}` : modeLabel,
++								children: [
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
++										state: dotState,
++										size: 9
++									}),
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++										children: state.mode === "cdp" ? `${statusLabel} · CDP` : statusLabel
++									})
++								]
++							}),
++							activeTab !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: cx("bv_pill", activeTabProtected && "bv_pillActive"),
++								"aria-pressed": activeTabProtected,
++								title: t("panel.protect.title"),
++								onClick: () => socketRef.current?.send({ v: 1, kind: "protect-tab", tabId: activeTab.id, protected: !activeTabProtected }),
++								children: activeTabProtected ? t("panel.protect.on") : t("panel.protect.off")
++							}),
++							downloadsCount > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++								className: "bv_badge",
++								title: `${t("panel.downloads.title")}: ${state.downloadDir ?? ""}`,
++								children: `↓ ${downloadsCount}`
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: "bv_iconBtn",
++								title: t("panel.nav.newTab"),
++								"aria-label": t("panel.nav.newTab"),
++								disabled: status !== "open",
++								onClick: () => { setError(null); socketRef.current?.send({ v: 1, kind: "new-tab" }); },
++								children: "+"
++							})
++						]
++					}),
++					activeDialog !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++						className: "bv_controlBanner",
++						role: "alertdialog",
++						"aria-live": "assertive",
++						children: [
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++								className: "bv_controlBannerText",
++								children: `[${activeDialog.type}] ${activeDialog.message}`
++							}),
++							activeDialog.type === "prompt" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
++								className: "bv_dialogInput",
++								type: "text",
++								value: dialogPrompt,
++								placeholder: t("panel.dialog.promptPlaceholder"),
++								onChange: (e) => setDialogPrompt(e.target.value)
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++								style: { display: "inline-flex", gap: "4px", flex: "none" },
++								children: [
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: "bv_controlBtn bv_controlBtnActive",
++										onClick: () => socketRef.current?.send({ v: 1, kind: "dialog-action", accept: true, ...activeDialog.type === "prompt" ? { promptText: dialogPrompt } : {} }),
++										children: t("panel.dialog.accept")
++									}),
++									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++										type: "button",
++										className: "bv_controlBtn",
++										onClick: () => socketRef.current?.send({ v: 1, kind: "dialog-action", accept: false }),
++										children: t("panel.dialog.dismiss")
++									})
++								]
++							})
++						]
++					}),
++					humanControl && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++						className: "bv_controlBanner",
++						role: "status",
++						"aria-live": "polite",
++						children: [
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++								className: "bv_controlBannerText",
++								children: t("panel.control.banner")
++							}),
++							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
++								type: "button",
++								className: "bv_controlBtn bv_controlBtnActive",
++								onClick: toggleControl,
++								children: t("panel.control.release")
++							})
++						]
++					}),
+ 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+ 						className: panel_module_css_default.content,
+ 						children: effectiveError !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+@@ -802,14 +1348,69 @@
+ 								className: panel_module_css_default.emptyHint,
+ 								children: t("panel.empty.hint")
+ 							})]
+-						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
+-							className: panel_module_css_default.frame,
+-							"data-dsh-part": BROWSER_VIEW_PARTS.frame,
+-							src: dataUrl,
+-							alt: t("panel.frame.alt"),
+-							width: visibleFrame.width,
+-							height: visibleFrame.height,
+-							draggable: false
++						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++							ref: stageRef,
++							className: cx("bv_stage", humanControl && "bv_stageActive"),
++							tabIndex: humanControl ? 0 : -1,
++							role: humanControl ? "application" : void 0,
++							"aria-label": humanControl ? t("panel.control.banner") : void 0,
++							onMouseMove: handleMouseMove,
++							onMouseDown: handleMouseDown,
++							onMouseUp: handleMouseUp,
++							onWheel: handleWheel,
++							onKeyDown: handleKey("keyDown"),
++							onKeyUp: handleKey("keyUp"),
++							onPaste: handlePaste,
++							onContextMenu: humanControl ? (e) => e.preventDefault() : void 0,
++							children: [
++								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
++									ref: imgRef,
++									className: panel_module_css_default.frame,
++									"data-dsh-part": BROWSER_VIEW_PARTS.frame,
++									src: dataUrl,
++									alt: t("panel.frame.alt"),
++									width: visibleFrame.width,
++									height: visibleFrame.height,
++									draggable: false
++								}),
++								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++									className: "bv_overlay",
++									"aria-hidden": "true",
++									children: [
++										activeRipples.map((r) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++											className: "bv_ripple",
++											style: {
++												left: `${(r.x / visibleFrame.width) * 100}%`,
++												top: `${(r.y / visibleFrame.height) * 100}%`
++											}
++										}, r.id)),
++										activeCursor !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++											className: "bv_cursor",
++											style: {
++												left: `${(activeCursor.x / visibleFrame.width) * 100}%`,
++												top: `${(activeCursor.y / visibleFrame.height) * 100}%`
++											},
++											children: [
++												/* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
++													className: "bv_cursorArrow",
++													viewBox: "0 0 24 24",
++													fill: "currentColor",
++													children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
++														d: "M4 3l16 9.2-7.1 1.6L9.8 21z",
++														stroke: "#FDFCF9",
++														strokeWidth: "1.6",
++														strokeLinejoin: "round"
++													})
++												}),
++												/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++													className: "bv_cursorBadge",
++													children: t(`panel.cursor.${activeCursor.actionKind}`) || activeCursor.actionKind
++												})
++											]
++										})
++									]
++								})
++							]
+ 						})
+ 					}),
+ 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("footer", {

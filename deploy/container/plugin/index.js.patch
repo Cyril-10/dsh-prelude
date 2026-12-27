@@ -1,0 +1,1426 @@
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,11 +1,11 @@
+ import { createRequire } from "node:module";
+ import WebSocket$1, { WebSocket, WebSocketServer } from "ws";
+ import { spawn } from "node:child_process";
+-import { existsSync } from "node:fs";
++import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+ import { lstat, mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
+ import { createServer } from "node:net";
+ import { tmpdir } from "node:os";
+-import { join } from "node:path";
++import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+ import { Context, Service, symbols } from "@deepseek-ai/cordis";
+ //#region src/core/cdp.ts
+ /**
+@@ -212,6 +212,73 @@
+ };
+ /** Deepest DOM snapshot walk the host will perform, in nodes. */
+ const SNAPSHOT_NODE_LIMIT = 4e3;
++const DEFAULT_WORKSPACE_ROOT = "/workspace";
++const DEFAULT_DOWNLOAD_DIR = "/workspace/.dsh-downloads";
++const BROWSER_PROFILES = {
++	personal: "http://127.0.0.1:9225",
++	testing: "http://127.0.0.1:9226"
++};
++const HOME_HTML = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>DSH Browser Home</title>\n  <style>\n    :root {\n      --bg: #FAF9F5;\n      --surface: #FDFCF9;\n      --ink: #141413;\n      --muted: #5C5954;\n      --border: #E5E2DC;\n      --accent: #D97757;\n      --accent-ink: #A84F32;\n      --accent-soft: #F6E6DF;\n      --accent-soft-ink: #7D3620;\n    }\n    @media (prefers-color-scheme: dark) {\n      :root {\n        --bg: #141413;\n        --surface: #1F1E1D;\n        --ink: #FAF9F5;\n        --muted: #A9A49C;\n        --border: #33312E;\n        --accent: #F4845F;\n        --accent-ink: #F4845F;\n        --accent-soft: #35241E;\n        --accent-soft-ink: #F7AD92;\n      }\n    }\n    * { box-sizing: border-box; }\n    body {\n      margin: 0;\n      min-height: 100dvh;\n      padding: 48px 24px;\n      background: var(--bg);\n      color: var(--ink);\n      font-family: Inter, system-ui, -apple-system, sans-serif;\n      display: flex;\n      align-items: center;\n      justify-content: center;\n    }\n    main {\n      width: 100%;\n      max-width: 680px;\n    }\n    h1 {\n      margin: 0 0 8px;\n      font-family: Georgia, \"Newsreader\", serif;\n      font-size: 32px;\n      font-weight: 500;\n      letter-spacing: -0.02em;\n    }\n    p {\n      margin: 0 0 28px;\n      color: var(--muted);\n      font-size: 15px;\n      line-height: 1.6;\n    }\n    .grid {\n      display: grid;\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 12px;\n    }\n    @media (max-width: 480px) {\n      .grid { grid-template-columns: minmax(0, 1fr); }\n    }\n    .card {\n      display: flex;\n      flex-direction: column;\n      gap: 4px;\n      padding: 16px;\n      min-width: 0;\n      border-radius: 10px;\n      border: 1px solid var(--border);\n      background: var(--surface);\n      color: var(--ink);\n      text-decoration: none;\n      transition: border-color 140ms ease, background-color 140ms ease;\n    }\n    @media (hover: hover) and (pointer: fine) {\n      .card:hover {\n        border-color: var(--accent);\n        background: var(--accent-soft);\n        color: var(--accent-soft-ink);\n      }\n    }\n    .card:focus-visible {\n      outline: 2px solid var(--accent-ink);\n      outline-offset: 2px;\n    }\n    .cardTitle {\n      font-size: 15px;\n      font-weight: 500;\n    }\n    .cardUrl {\n      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n      font-size: 12px;\n      color: var(--muted);\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n    .tip {\n      margin-top: 24px;\n      padding: 12px 14px;\n      border-radius: 8px;\n      background: var(--accent-soft);\n      color: var(--accent-soft-ink);\n      font-size: 13px;\n      line-height: 1.5;\n    }\n    @media (prefers-reduced-motion: reduce) {\n      .card { transition: none; }\n    }\n    @media (forced-colors: active) {\n      .card, .tip { border: 1px solid ButtonText; }\n    }\n  </style>\n</head>\n<body>\n  <main>\n    <h1>DSH Browser</h1>\n    <p>Always-active persistent browser shared with DSH agents. Pick a site or type a URL in the address bar above.</p>\n    <div class=\"grid\">\n      <a class=\"card\" href=\"https://en.wikipedia.org/\">\n        <span class=\"cardTitle\">Wikipedia</span>\n        <span class=\"cardUrl\">en.wikipedia.org</span>\n      </a>\n      <a class=\"card\" href=\"https://github.com/trending\">\n        <span class=\"cardTitle\">GitHub Trending</span>\n        <span class=\"cardUrl\">github.com/trending</span>\n      </a>\n      <a class=\"card\" href=\"https://news.ycombinator.com/\">\n        <span class=\"cardTitle\">Hacker News</span>\n        <span class=\"cardUrl\">news.ycombinator.com</span>\n      </a>\n      <a class=\"card\" href=\"https://the-internet.herokuapp.com/\">\n        <span class=\"cardTitle\">The Internet (Test Playground)</span>\n        <span class=\"cardUrl\">the-internet.herokuapp.com</span>\n      </a>\n    </div>\n    <div class=\"tip\">\n      <strong>Tip:</strong> Switch between <strong>Personal</strong> (saved logins) and <strong>Testing</strong> (clean profile) in the bar above. Click <strong>Take control</strong> to sign in, <strong>Protect</strong> a tab to stop agents from overwriting or closing it, then click <strong>Release</strong>.\n    </div>\n  </main>\n</body>\n</html>\n";
++const HOME_DATA_URL = "data:text/html;charset=utf-8," + encodeURIComponent(HOME_HTML);
++const VIEWPORT_PRESETS = {
++	desktop: { width: 1280, height: 800, mobile: false, deviceScaleFactor: 1 },
++	tablet: { width: 768, height: 1024, mobile: true, deviceScaleFactor: 2 },
++	mobile: { width: 390, height: 844, mobile: true, deviceScaleFactor: 2 }
++};
++function resolveWorkspacePath(rawPath, ensureDir = false) {
++	if (typeof rawPath !== "string" || rawPath.trim() === "") {
++		throw new Error("path must be a non-empty string inside /workspace");
++	}
++	const rootReal = existsSync(DEFAULT_WORKSPACE_ROOT) ? realpathSync(DEFAULT_WORKSPACE_ROOT) : resolve(DEFAULT_WORKSPACE_ROOT);
++	const candidate = isAbsolute(rawPath) ? resolve(rawPath) : resolve(rootReal, rawPath);
++	const checkTarget = (dir) => {
++		let cur = dir;
++		while (!existsSync(cur)) {
++			const parent = dirname(cur);
++			if (parent === cur) break;
++			cur = parent;
++		}
++		const real = existsSync(cur) ? realpathSync(cur) : cur;
++		if (real !== rootReal && !real.startsWith(rootReal + sep)) {
++			throw new Error(`path escapes /workspace boundary: ${rawPath}`);
++		}
++	};
++	checkTarget(candidate);
++	if (candidate !== rootReal && !candidate.startsWith(rootReal + sep)) {
++		throw new Error(`path must stay inside /workspace: ${rawPath}`);
++	}
++	if (ensureDir) mkdirSync(candidate, { recursive: true });
++	return candidate;
++}
++function normalizeUserUrl(raw) {
++	const trimmed = String(raw ?? "").trim();
++	if (trimmed === "" || trimmed === "dsh://home") return HOME_DATA_URL;
++	if (/^(https?|about|data|file):/i.test(trimmed)) return trimmed;
++	if (/^localhost(:\d+)?(\/|$)/i.test(trimmed) || /^127\.0\.0\.1(:\d+)?(\/|$)/.test(trimmed)) {
++		return "http://" + trimmed;
++	}
++	return "https://" + trimmed;
++}
++const HUMAN_INPUT_TYPES = new Set([
++	"mouseMoved",
++	"mousePressed",
++	"mouseReleased",
++	"mouseWheel",
++	"keyDown",
++	"keyUp",
++	"insertText"
++]);
++function isFiniteNum(v) {
++	return typeof v === "number" && Number.isFinite(v);
++}
++function isHumanInputCommand(candidate) {
++	if (!HUMAN_INPUT_TYPES.has(candidate.inputType)) return false;
++	if (candidate.inputType === "insertText") return typeof candidate.text === "string";
++	if (candidate.inputType === "keyDown" || candidate.inputType === "keyUp") return typeof candidate.key === "string";
++	if (!isFiniteNum(candidate.x) || !isFiniteNum(candidate.y)) return false;
++	if (candidate.inputType === "mouseWheel") return isFiniteNum(candidate.deltaX ?? 0) && isFiniteNum(candidate.deltaY ?? 0);
++	return true;
++}
+ /** Whether a decoded JSON value is a command this version accepts. */
+ function isBrowserViewCommand(value) {
+ 	if (typeof value !== "object" || value === null) return false;
+@@ -222,6 +289,18 @@
+ 		case "select-tab": return typeof candidate.tabId === "string";
+ 		case "close-tab": return typeof candidate.tabId === "string";
+ 		case "request-frame": return true;
++		case "take-control": return typeof candidate.active === "boolean";
++		case "human-input": return isHumanInputCommand(candidate);
++		case "navigate-url": return typeof candidate.url === "string";
++		case "history-back": return true;
++		case "history-forward": return true;
++		case "reload": return true;
++		case "new-tab": return candidate.url === void 0 || typeof candidate.url === "string";
++		case "set-viewport": return (candidate.preset === void 0 || typeof candidate.preset === "string") && (candidate.colorScheme === void 0 || typeof candidate.colorScheme === "string");
++		case "dialog-action": return typeof candidate.accept === "boolean" && (candidate.promptText === void 0 || typeof candidate.promptText === "string");
++		case "switch-profile": return candidate.profile === "personal" || candidate.profile === "testing";
++		case "protect-tab": return typeof candidate.tabId === "string" && typeof candidate.protected === "boolean";
++		case "set-zoom": return typeof candidate.zoom === "number" && Number.isFinite(candidate.zoom);
+ 		default: return false;
+ 	}
+ }
+@@ -1840,7 +1919,7 @@
+ */
+ async function navigateTo(scope, tabId, url) {
+ 	const tab = await scope.tabs.navigate(tabId, url);
+-	await scope.tabs.refreshFrame(tabId);
++	await scope.tabs.refreshFrame(tabId).catch(() => void 0);
+ 	return {
+ 		tabId,
+ 		summary: `Navigated to ${tab.url === "" ? url : tab.url}`
+@@ -1853,13 +1932,17 @@
+ * @param target - ref, selector, or coordinates.
+ * @returns the action outcome.
+ */
+-async function clickElement(scope, tabId, target) {
++async function clickElement(scope, tabId, target, onCursor) {
+ 	const point = await resolvePoint(scope, tabId, target);
++	const px = Math.round(point.x);
++	const py = Math.round(point.y);
++	onCursor?.({ tabId, x: px, y: py, actionKind: "click", label: point.description });
+ 	await clickAt(scope.transport, scope.tabs.sessionOf(tabId), point.x, point.y);
+-	await scope.tabs.refreshFrame(tabId);
++	await scope.tabs.refreshFrame(tabId).catch(() => void 0);
+ 	return {
+ 		tabId,
+-		summary: `Clicked ${point.description}`
++		summary: `Clicked ${point.description}`,
++		point: { x: px, y: py, actionKind: "click" }
+ 	};
+ }
+ /**
+@@ -1870,20 +1953,26 @@
+ * @param target - optional element to focus before typing.
+ * @returns the action outcome.
+ */
+-async function typeText(scope, tabId, text, target = {}) {
++async function typeText(scope, tabId, text, target = {}, onCursor) {
+ 	const sessionId = scope.tabs.sessionOf(tabId);
+ 	let where = "the focused element";
++	let lastPoint;
+ 	if (target.ref !== void 0 || target.selector !== void 0 && target.selector !== "") {
+ 		const point = await resolvePoint(scope, tabId, target);
++		const px = Math.round(point.x);
++		const py = Math.round(point.y);
++		lastPoint = { x: px, y: py, actionKind: "type" };
++		onCursor?.({ tabId, x: px, y: py, actionKind: "type", label: point.description });
+ 		await clickAt(scope.transport, sessionId, point.x, point.y);
+ 		where = point.description;
+ 	}
+ 	await scope.transport.send("Input.insertText", { text }, sessionId);
+-	await scope.tabs.refreshFrame(tabId);
++	await scope.tabs.refreshFrame(tabId).catch(() => void 0);
+ 	const count = [...text].length;
+ 	return {
+ 		tabId,
+-		summary: `Typed ${count} character${count === 1 ? "" : "s"} into ${where}`
++		summary: `Typed ${count} character${count === 1 ? "" : "s"} into ${where}`,
++		...lastPoint ? { point: lastPoint } : {}
+ 	};
+ }
+ /** Keys worth naming; anything else is typed as a literal character. */
+@@ -2009,7 +2098,7 @@
+ 		windowsVirtualKeyCode: definition.windowsVirtualKeyCode,
+ 		nativeVirtualKeyCode: definition.windowsVirtualKeyCode
+ 	}, sessionId);
+-	await scope.tabs.refreshFrame(tabId);
++	await scope.tabs.refreshFrame(tabId).catch(() => void 0);
+ 	return {
+ 		tabId,
+ 		summary: `Pressed ${key}`
+@@ -2022,12 +2111,13 @@
+ * @param delta - horizontal and vertical scroll distance in CSS pixels.
+ * @returns the action outcome.
+ */
+-async function scrollBy(scope, tabId, delta) {
++async function scrollBy(scope, tabId, delta, onCursor) {
+ 	const deltaX = Math.round(delta.deltaX ?? 0);
+ 	const deltaY = Math.round(delta.deltaY ?? 0);
+ 	if (deltaX === 0 && deltaY === 0) throw new Error("scroll needs a non-zero deltaY (or deltaX)");
+ 	const x = Math.round(delta.x ?? 640);
+ 	const y = Math.round(delta.y ?? 400);
++	onCursor?.({ tabId, x, y, actionKind: "scroll", deltaX, deltaY });
+ 	await scope.transport.send("Input.dispatchMouseEvent", {
+ 		type: "mouseWheel",
+ 		x,
+@@ -2035,13 +2125,14 @@
+ 		deltaX,
+ 		deltaY
+ 	}, scope.tabs.sessionOf(tabId));
+-	await scope.tabs.refreshFrame(tabId);
++	await scope.tabs.refreshFrame(tabId).catch(() => void 0);
+ 	const directions = [];
+ 	if (deltaY !== 0) directions.push(`${deltaY > 0 ? "down" : "up"} ${Math.abs(deltaY)} px`);
+ 	if (deltaX !== 0) directions.push(`${deltaX > 0 ? "right" : "left"} ${Math.abs(deltaX)} px`);
+ 	return {
+ 		tabId,
+-		summary: `Scrolled ${directions.join(" and ")}`
++		summary: `Scrolled ${directions.join(" and ")}`,
++		point: { x, y, actionKind: "scroll", deltaX, deltaY }
+ 	};
+ }
+ //#endregion
+@@ -2103,7 +2194,7 @@
+ 	let tabs;
+ 	try {
+ 		const version = await fetchCdpVersion(endpoint);
+-		cdp = await CdpClient.connect(version.webSocketDebuggerUrl, { timeoutMs: 5e3 });
++		cdp = await CdpClient.connect(version.webSocketDebuggerUrl, { timeoutMs: 15e3 });
+ 		tabs = new TabManager({
+ 			transport: cdp,
+ 			jpegQuality: options.jpegQuality,
+@@ -2143,8 +2234,9 @@
+ */
+ function openConfiguredSession(options) {
+ 	if (options.mode !== "cdp") return openIsolatedSession(options);
+-	if (options.fallbackToIsolated === false) return openExternalSession(options);
+-	return openExternalSession(options).catch(() => openIsolatedSession(options));
++	return options.fallbackToIsolated === true
++		? openExternalSession(options).catch(() => openIsolatedSession(options))
++		: openExternalSession(options);
+ }
+ /**
+ * The plugin's single browser service.
+@@ -2196,19 +2288,48 @@
+ 		this.openSession = options.openSession ?? openConfiguredSession;
+ 		this.resolveConfig = options.resolveConfig ?? (() => ({ mode: "isolated" }));
+ 		this.authenticatedUrl = options.authenticatedUrl;
++		this.humanControl = false;
++		this.activeDialog = null;
++		this.downloadDir = DEFAULT_DOWNLOAD_DIR;
++		this.downloads = new Map();
++		this.viewportPreset = "desktop";
++		this.colorScheme = "no-preference";
++		this.hookUnsubscribers = [];
++		this.activeProfile = "personal";
++		this.protectedTabs = new Set();
++		this.pageZoom = 1;
+ 	}
+ 	/** Whether a browser is currently running. */
+ 	get running() {
+ 		return this.session !== void 0;
+ 	}
++	/** Effective config respecting the selected Personal/Testing profile. */
++	effectiveModeConfig() {
++		const base = this.resolveConfig();
++		if (base.mode !== "cdp") return base;
++		return {
++			...base,
++			cdpEndpoint: BROWSER_PROFILES[this.activeProfile] ?? base.cdpEndpoint
++		};
++	}
+ 	/** The current panel-facing state; safe to call before anything started. */
+ 	state() {
+-		const config = this.resolveConfig();
++		const config = this.effectiveModeConfig();
++		const rawTabs = this.session?.tabs.list() ?? [];
+ 		const state = {
+-			tabs: this.session?.tabs.list() ?? [],
++			tabs: rawTabs.map((t) => ({ ...t, protected: this.protectedTabs.has(t.id) })),
+ 			activeTabId: this.session === void 0 ? null : this.displayedOrDefault(),
+ 			running: this.session !== void 0,
+-			mode: config.mode
++			mode: config.mode,
++			activeProfile: this.activeProfile,
++			profiles: Object.keys(BROWSER_PROFILES),
++			humanControl: this.humanControl,
++			activeDialog: this.activeDialog,
++			viewportPreset: this.viewportPreset,
++			colorScheme: this.colorScheme,
++			pageZoom: this.pageZoom,
++			downloadDir: this.downloadDir,
++			downloadsCount: this.downloads.size
+ 		};
+ 		if (config.mode === "cdp" && config.cdpEndpoint !== void 0) try {
+ 			state.cdpEndpoint = parseCdpEndpoint(config.cdpEndpoint).baseUrl;
+@@ -2261,17 +2382,107 @@
+ 					await this.startStreaming();
+ 					return;
+ 				case "request-frame": {
++					this.lastError = void 0;
+ 					const tabs = await this.requireTabs();
+ 					const tabId = this.displayedOrDefault();
+ 					if (tabId === null) return;
+ 					this.displayedTabId = tabId;
+-					await tabs.refreshFrame(tabId);
++					this.broadcast({ v: 1, kind: "state", state: this.state() });
++					await tabs.refreshFrame(tabId).catch((error) => {
++						this.fail("screencast-failed", error);
++					});
+ 					return;
+ 				}
+ 				case "close-tab":
+-					if ((await this.requireTabs()).tab(command.tabId).origin === "adopted") throw new Error("an adopted real-browser tab can only be closed in the browser or by browser_close with an explicit tab_id");
+ 					await this.closeTab(command.tabId);
+ 					return;
++				case "set-zoom":
++					await this.setZoom(command.zoom, this.displayedOrDefault() ?? void 0, true);
++					return;
++				case "take-control":
++					this.humanControl = command.active;
++					this.broadcast({
++						v: 1,
++						kind: "state",
++						state: this.state()
++					});
++					this.broadcast({
++						v: 1,
++						kind: "action",
++						trace: {
++							tool: command.active ? "human-control" : "agent-control",
++							summary: command.active ? "Human took control of the browser" : "Control returned to agent",
++							at: this.now()
++						}
++					});
++					return;
++				case "human-input":
++					await this.handleHumanInput(command);
++					return;
++				case "navigate-url": {
++					this.lastError = void 0;
++					const tabs = await this.requireTabs();
++					const tabId = this.displayedOrDefault() ?? (await tabs.createTab()).id;
++					const url = normalizeUserUrl(command.url);
++					this.displayedTabId = tabId;
++					await tabs.startScreencast(tabId).catch(() => void 0);
++					const outcome = await navigateTo(this.scope(), tabId, url);
++					this.trace("navigate", outcome);
++					// Schedule a gentle follow-up frame once heavy SPAs finish painting.
++					setTimeout(() => {
++						if (this.session && this.displayedTabId === tabId) {
++							this.session.tabs.refreshFrame(tabId).catch(() => void 0);
++						}
++					}, 1200);
++					return;
++				}
++				case "history-back":
++					await this.historyAction(void 0, "back", this.displayedOrDefault() ?? void 0, true);
++					return;
++				case "history-forward":
++					await this.historyAction(void 0, "forward", this.displayedOrDefault() ?? void 0, true);
++					return;
++				case "reload":
++					await this.historyAction(void 0, "reload", this.displayedOrDefault() ?? void 0, true);
++					return;
++				case "new-tab": {
++					const tabs = await this.requireTabs();
++					const tab = await tabs.createTab();
++					this.displayedTabId = tab.id;
++					this.selectionPinned = true;
++					await navigateTo(this.scope(), tab.id, command.url ? normalizeUserUrl(command.url) : HOME_DATA_URL);
++					this.showTab(tab.id);
++					await this.startStreaming();
++					return;
++				}
++				case "set-viewport":
++					await this.resize(void 0, {
++						preset: command.preset,
++						width: command.width,
++						height: command.height,
++						colorScheme: command.colorScheme
++					}, this.displayedOrDefault() ?? void 0, true);
++					return;
++				case "dialog-action":
++					await this.handleDialog(void 0, command.accept ? "accept" : "dismiss", command.promptText, this.displayedOrDefault() ?? void 0);
++					return;
++				case "switch-profile":
++					await this.switchProfile(command.profile);
++					return;
++				case "protect-tab":
++					if (command.protected) this.protectedTabs.add(command.tabId);
++					else this.protectedTabs.delete(command.tabId);
++					this.broadcast({ v: 1, kind: "state", state: this.state() });
++					this.broadcast({
++						v: 1,
++						kind: "action",
++						trace: {
++							tool: command.protected ? "protect-tab" : "unprotect-tab",
++							summary: command.protected ? "Tab protected from agent overwrite/close" : "Tab protection removed",
++							at: this.now()
++						}
++					});
++					return;
+ 				default:
+ 			}
+ 		} catch (error) {
+@@ -2287,14 +2498,28 @@
+ 	* @param tabId - tab to close.
+ 	*/
+ 	async closeTab(tabId) {
++		if (this.protectedTabs.has(tabId)) {
++			throw new Error("This tab is protected by the user (logged-in session). Unprotect it in the Browser toolbar before closing.");
++		}
+ 		const tabs = await this.requireTabs();
+ 		const wasDisplayed = tabId === this.displayedTabId;
+ 		for (const [sessionId, boundTab] of [...this.bindings]) if (boundTab === tabId) this.bindings.delete(sessionId);
+ 		await tabs.closeTab(tabId);
++		this.protectedTabs.delete(tabId);
++		let remaining = tabs.list();
++		if (remaining.length === 0 && this.effectiveModeConfig().mode === "cdp") {
++			const fresh = await tabs.createTab().catch(() => void 0);
++			if (fresh) {
++				await navigateTo(this.scope(), fresh.id, HOME_DATA_URL).catch(() => void 0);
++				remaining = tabs.list();
++			}
++		}
+ 		if (wasDisplayed) {
+ 			this.selectionPinned = false;
+ 			this.displayedTabId = null;
+-			this.showTab(tabs.list().at(-1)?.id ?? null);
++			const nextTabId = remaining.at(-1)?.id ?? null;
++			this.showTab(nextTabId);
++			if (nextTabId !== null) await tabs.refreshFrame(nextTabId).catch(() => void 0);
+ 		}
+ 		this.broadcast({
+ 			v: 1,
+@@ -2464,7 +2689,11 @@
+ 	* @returns the action outcome plus the resulting tab view.
+ 	*/
+ 	async navigate(sessionId, url, tabId, options = {}) {
++		this.assertAgentControl("browser_navigate");
+ 		const tab = options.newTab === true ? await this.openTab(sessionId) : await this.tabFor(sessionId, tabId);
++		if (options.newTab !== true && this.protectedTabs.has(tab.id)) {
++			throw new Error("This tab is protected by the user (logged-in session). Open a new tab with new_tab: true instead, or ask the user to unprotect it first.");
++		}
+ 		try {
+ 			const outcome = await navigateTo(this.scope(), tab.id, url);
+ 			await this.topUpAuthTicket(tab.id, url);
+@@ -2543,8 +2772,9 @@
+ 	* @returns the recorded outcome.
+ 	*/
+ 	async click(sessionId, target, tabId) {
++		this.assertAgentControl("browser_click");
+ 		const tab = await this.tabFor(sessionId, tabId);
+-		const outcome = await clickElement(this.scope(), tab.id, target);
++		const outcome = await clickElement(this.scope(), tab.id, target, (cursor) => this.emitCursor(cursor));
+ 		return this.trace("click", outcome);
+ 	}
+ 	/**
+@@ -2556,8 +2786,9 @@
+ 	* @returns the recorded outcome.
+ 	*/
+ 	async type(sessionId, text, target = {}, tabId) {
++		this.assertAgentControl("browser_type");
+ 		const tab = await this.tabFor(sessionId, tabId);
+-		const outcome = await typeText(this.scope(), tab.id, text, target);
++		const outcome = await typeText(this.scope(), tab.id, text, target, (cursor) => this.emitCursor(cursor));
+ 		return this.trace("type", outcome);
+ 	}
+ 	/**
+@@ -2568,6 +2799,7 @@
+ 	* @returns the recorded outcome.
+ 	*/
+ 	async press(sessionId, key, tabId) {
++		this.assertAgentControl("browser_press");
+ 		const tab = await this.tabFor(sessionId, tabId);
+ 		const outcome = await pressKey(this.scope(), tab.id, key);
+ 		return this.trace("press", outcome);
+@@ -2580,8 +2812,9 @@
+ 	* @returns the recorded outcome.
+ 	*/
+ 	async scroll(sessionId, delta, tabId) {
++		this.assertAgentControl("browser_scroll");
+ 		const tab = await this.tabFor(sessionId, tabId);
+-		const outcome = await scrollBy(this.scope(), tab.id, delta);
++		const outcome = await scrollBy(this.scope(), tab.id, delta, (cursor) => this.emitCursor(cursor));
+ 		return this.trace("scroll", outcome);
+ 	}
+ 	/**
+@@ -2620,18 +2853,122 @@
+ 	async screenshot(sessionId, tabId, request = {}) {
+ 		const tab = await this.tabFor(sessionId, tabId);
+ 		const tabs = await this.requireTabs();
+-		const plan = planScreenshot(await tabs.viewportOf(tab.id), request, this.jpegQuality);
+-		const data = await tabs.captureScreenshot(tab.id, plan.params);
+-		const current = tabs.list().find((candidate) => candidate.id === tab.id) ?? tab;
+-		return {
+-			tabId: current.id,
+-			url: current.url,
+-			title: current.title,
+-			data,
+-			mediaType: plan.mediaType,
+-			width: plan.width,
+-			height: plan.height
+-		};
++		const cdpSessionId = tabs.sessionOf(tab.id);
++		const transport = this.transport();
++		let effectiveClip = request.clip;
++		let fullPage = request.fullPage === true;
++		let effectiveScale = request.scale;
++		let overlayAdded = false;
++		let annotatedCount = 0;
++		try {
++			if (request.annotate === true) {
++				const markRes = await transport.send("Runtime.evaluate", {
++					expression: `(() => {
++						const old = document.getElementById("__dsh_som_overlay__");
++						if (old) old.remove();
++						const root = document.createElement("div");
++						root.id = "__dsh_som_overlay__";
++						root.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;";
++						const els = Array.from(document.querySelectorAll("a,button,input,select,textarea,[role=button],[role=link],[tabindex]:not([tabindex='-1'])"));
++						let n = 0;
++						for (const el of els) {
++							if (n >= 80) break;
++							const r = el.getBoundingClientRect();
++							if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) continue;
++							const st = getComputedStyle(el);
++							if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) continue;
++							n += 1;
++							const box = document.createElement("div");
++							box.style.cssText = "position:fixed;left:" + Math.max(0,r.left) + "px;top:" + Math.max(0,r.top) + "px;width:" + Math.min(window.innerWidth-Math.max(0,r.left),r.width) + "px;height:" + Math.min(window.innerHeight-Math.max(0,r.top),r.height) + "px;border:1.5px solid #A84F32;border-radius:3px;box-sizing:border-box;";
++							const badge = document.createElement("span");
++							badge.textContent = String(n);
++							badge.style.cssText = "position:absolute;left:-1px;top:-14px;background:#A84F32;color:#FDFCF9;font-size:10px;font-weight:600;line-height:1;padding:2px 4px;border-radius:3px;";
++							box.appendChild(badge);
++							root.appendChild(box);
++						}
++						document.documentElement.appendChild(root);
++						return n;
++					})()`,
++					returnByValue: true
++				}, cdpSessionId);
++				overlayAdded = true;
++				annotatedCount = Number(markRes.result?.value ?? 0);
++			}
++			if (effectiveClip === void 0 && (request.ref !== void 0 || (request.selector !== void 0 && request.selector !== ""))) {
++				const pt = await resolvePoint(this.scope(), tab.id, { ref: request.ref, selector: request.selector });
++				let rectExpr;
++				if (request.selector) {
++					rectExpr = `(() => { const el = document.querySelector(${JSON.stringify(request.selector)}); if (!el) return null; el.scrollIntoView({block:"center",inline:"center"}); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; })()`;
++				} else {
++					rectExpr = `(() => { const el = document.elementFromPoint(${pt.x}, ${pt.y}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; })()`;
++				}
++				const evalRes = await transport.send("Runtime.evaluate", { expression: rectExpr, returnByValue: true }, cdpSessionId);
++				const rect = evalRes.result?.value;
++				const vp = await tabs.viewportOf(tab.id);
++				if (rect && rect.width > 0 && rect.height > 0) {
++					const x = Math.max(0, Math.floor(rect.x - 4));
++					const y = Math.max(0, Math.floor(rect.y - 4));
++					const width = Math.max(1, Math.min(vp.width - x, Math.ceil(rect.width + 8)));
++					const height = Math.max(1, Math.min(vp.height - y, Math.ceil(rect.height + 8)));
++					effectiveClip = { x, y, width, height };
++					effectiveScale = effectiveScale ?? 2;
++				}
++			}
++			const format = request.format ?? "png";
++			let data, mediaType, width, height;
++			if (fullPage) {
++				const metrics = await transport.send("Page.getLayoutMetrics", {}, cdpSessionId);
++				const size = metrics.cssContentSize ?? metrics.contentSize ?? await tabs.viewportOf(tab.id);
++				width = Math.max(1, Math.ceil(size.width));
++				height = Math.max(1, Math.min(16384, Math.ceil(size.height)));
++				const scale = effectiveScale ?? 1;
++				const params = {
++					format,
++					captureBeyondViewport: true,
++					clip: { x: 0, y: 0, width, height, scale }
++				};
++				if (format === "jpeg") params.quality = this.jpegQuality;
++				data = await tabs.captureScreenshot(tab.id, params);
++				mediaType = format === "jpeg" ? "image/jpeg" : "image/png";
++				width = Math.round(width * scale);
++				height = Math.round(height * scale);
++			} else {
++				const plan = planScreenshot(await tabs.viewportOf(tab.id), {
++					...request.format ? { format: request.format } : {},
++					...effectiveClip ? { clip: effectiveClip } : {},
++					...effectiveScale !== void 0 ? { scale: effectiveScale } : {}
++				}, this.jpegQuality);
++				data = await tabs.captureScreenshot(tab.id, plan.params);
++				mediaType = plan.mediaType;
++				width = plan.width;
++				height = plan.height;
++			}
++			let savedPath;
++			if (typeof request.savePath === "string" && request.savePath.trim() !== "") {
++				const dest = resolveWorkspacePath(request.savePath.trim(), false);
++				mkdirSync(dirname(dest), { recursive: true });
++				writeFileSync(dest, Buffer.from(data, "base64"));
++				savedPath = dest;
++			}
++			const current = tabs.list().find((candidate) => candidate.id === tab.id) ?? tab;
++			return {
++				tabId: current.id,
++				url: current.url,
++				title: current.title,
++				data,
++				mediaType,
++				width,
++				height,
++				...savedPath ? { savedPath } : {},
++				...annotatedCount > 0 ? { annotatedCount } : {}
++			};
++		} finally {
++			if (overlayAdded) {
++				await transport.send("Runtime.evaluate", {
++					expression: "(() => { const el = document.getElementById(\"__dsh_som_overlay__\"); if (el) el.remove(); })()"
++				}, cdpSessionId).catch(() => void 0);
++			}
++		}
+ 	}
+ 	/**
+ 	* Console entries of one tab, newest last.
+@@ -2730,6 +3067,8 @@
+ 		this.bindings.clear();
+ 		this.displayedTabId = null;
+ 		this.selectionPinned = false;
++		for (const off of this.hookUnsubscribers.splice(0)) try { off(); } catch {}
++		this.activeDialog = null;
+ 		if (session !== void 0) await session.dispose();
+ 	}
+ 	/** The action helpers' collaborator view: one transport, one tab manager. */
+@@ -2764,7 +3103,7 @@
+ 	/** Start the browser once, recording failures for the panel. */
+ 	async startSession() {
+ 		const generation = this.generation;
+-		const config = this.resolveConfig();
++		const config = this.effectiveModeConfig();
+ 		try {
+ 			const session = await this.openSession({
+ 				...config,
+@@ -2790,6 +3129,7 @@
+ 				throw new Error("the browser configuration changed while the session was opening");
+ 			}
+ 			this.session = session;
++			this.attachExtendedHooks(session);
+ 			this.lastError = void 0;
+ 			this.broadcast({
+ 				v: 1,
+@@ -2814,12 +3154,25 @@
+ 	async startStreaming() {
+ 		const session = this.session ?? (this.resolveConfig().mode === "cdp" && this.sinks.size > 0 ? await this.requireSession() : void 0);
+ 		if (session === void 0 || this.sinks.size === 0) return;
+-		const tabId = this.displayedOrDefault();
++		let tabId = this.displayedOrDefault();
++		if (tabId === null && this.resolveConfig().mode === "cdp") {
++			const opened = await session.tabs.createTab().catch(() => void 0);
++			if (opened) {
++				tabId = opened.id;
++				this.broadcast({ v: 1, kind: "state", state: this.state() });
++			}
++		}
+ 		if (tabId === null) return;
+ 		this.displayedTabId = tabId;
++		const currentTab = session.tabs.list().find((t) => t.id === tabId);
++		if (currentTab && (currentTab.url === "about:blank" || currentTab.url === "")) {
++			await navigateTo({ transport: session.transport, tabs: session.tabs }, tabId, HOME_DATA_URL).catch(() => void 0);
++		}
+ 		await session.tabs.startScreencast(tabId).catch((error) => {
+ 			this.fail("screencast-failed", error);
+ 		});
++		// Push an immediate frame so idle pages never sit on "No frames yet".
++		await session.tabs.refreshFrame(tabId).catch(() => void 0);
+ 	}
+ 	/** Stop streaming when nobody is watching. */
+ 	async stopStreaming() {
+@@ -2889,12 +3242,511 @@
+ 		const found = session.tabs.list().find((tab) => tab.id === bound);
+ 		if (found !== void 0) this.showTab(found.id);
+ 	}
++	/** Switch active browser profile (personal vs testing) cleanly without DSH restart. */
++	async switchProfile(profile) {
++		if (!BROWSER_PROFILES[profile] || this.activeProfile === profile) {
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++			return;
++		}
++		this.activeProfile = profile;
++		this.humanControl = false;
++		this.protectedTabs.clear();
++		this.pageZoom = 1;
++		await this.reconfigure();
++		this.broadcast({
++			v: 1,
++			kind: "action",
++			trace: {
++				tool: "profile",
++				summary: `Switched to ${profile} browser profile (${BROWSER_PROFILES[profile]})`,
++				at: this.now()
++			}
++		});
++	}
++	/** Set CSS page zoom (0.5..2.0) on the active tab and persist for subsequent navigations. */
++	async setZoom(zoom, tabId, fromHuman = false) {
++		if (!fromHuman) this.assertAgentControl("browser_resize");
++		const clamped = Math.round(Math.max(0.5, Math.min(2.0, Number(zoom))) * 100) / 100;
++		this.pageZoom = clamped;
++		const tab = await this.tabFor(void 0, tabId);
++		const tabs = await this.requireTabs();
++		const cdpSessionId = tabs.sessionOf(tab.id);
++		await this.transport().send("Runtime.evaluate", {
++			expression: `if (document.documentElement) document.documentElement.style.zoom = ${JSON.stringify(String(clamped))};`
++		}, cdpSessionId);
++		await tabs.refreshFrame(tab.id).catch(() => void 0);
++		this.broadcast({ v: 1, kind: "state", state: this.state() });
++		return this.trace("zoom", { tabId: tab.id, summary: `Page zoom ${Math.round(clamped * 100)}%` });
++	}
++	/** Guard mutating agent tools while a human holds Take Control. */
++	assertAgentControl(toolName) {
++		if (this.humanControl) {
++			throw new Error(`Human user currently has control of the browser (Take Control is active). Do not retry ${toolName} yet; tell the user you paused and wait for them to click Release.`);
++		}
++	}
++	/** Broadcast live agent cursor coordinates before a pointer action fires. */
++	emitCursor(cursor) {
++		this.broadcast({
++			v: 1,
++			kind: "cursor",
++			tabId: cursor.tabId,
++			x: cursor.x,
++			y: cursor.y,
++			actionKind: cursor.actionKind,
++			...cursor.label ? { label: cursor.label } : {},
++			...cursor.deltaX !== void 0 ? { deltaX: cursor.deltaX } : {},
++			...cursor.deltaY !== void 0 ? { deltaY: cursor.deltaY } : {},
++			at: this.now()
++		});
++	}
++	/** Forward human mouse, wheel, keyboard, or IME text input over CDP. */
++	async handleHumanInput(command) {
++		if (!this.humanControl) return;
++		const session = this.session;
++		if (session === void 0) return;
++		const tabId = this.displayedOrDefault();
++		if (tabId === null) return;
++		const cdpSessionId = session.tabs.sessionOf(tabId);
++		const modifiers = typeof command.modifiers === "number" ? command.modifiers : 0;
++		switch (command.inputType) {
++			case "mouseMoved":
++				await session.transport.send("Input.dispatchMouseEvent", {
++					type: "mouseMoved",
++					x: Math.round(command.x),
++					y: Math.round(command.y),
++					button: "none",
++					buttons: typeof command.buttons === "number" ? command.buttons : 0,
++					modifiers
++				}, cdpSessionId);
++				return;
++			case "mousePressed":
++			case "mouseReleased": {
++				const btn = command.button === "right" || command.button === "middle" ? command.button : "left";
++				await session.transport.send("Input.dispatchMouseEvent", {
++					type: command.inputType,
++					x: Math.round(command.x),
++					y: Math.round(command.y),
++					button: btn,
++					buttons: typeof command.buttons === "number" ? command.buttons : (command.inputType === "mousePressed" ? 1 : 0),
++					clickCount: typeof command.clickCount === "number" ? Math.max(1, Math.min(3, Math.round(command.clickCount))) : 1,
++					modifiers
++				}, cdpSessionId);
++				if (command.inputType === "mouseReleased") {
++					session.tabs.refreshFrame(tabId).catch(() => void 0);
++				}
++				return;
++			}
++			case "mouseWheel":
++				await session.transport.send("Input.dispatchMouseEvent", {
++					type: "mouseWheel",
++					x: Math.round(command.x),
++					y: Math.round(command.y),
++					deltaX: Math.round(command.deltaX ?? 0),
++					deltaY: Math.round(command.deltaY ?? 0),
++					modifiers
++				}, cdpSessionId);
++				session.tabs.refreshFrame(tabId).catch(() => void 0);
++				return;
++			case "insertText":
++				if (command.text.length > 0) {
++					await session.transport.send("Input.insertText", { text: command.text }, cdpSessionId);
++					session.tabs.refreshFrame(tabId).catch(() => void 0);
++				}
++				return;
++			case "keyDown":
++			case "keyUp": {
++				const key = command.key;
++				const params = {
++					type: command.inputType,
++					key,
++					modifiers
++				};
++				if (typeof command.code === "string" && command.code.length > 0) params.code = command.code;
++				if (typeof command.keyCode === "number" && Number.isFinite(command.keyCode)) {
++					params.windowsVirtualKeyCode = Math.round(command.keyCode);
++					params.nativeVirtualKeyCode = Math.round(command.keyCode);
++				}
++				if (command.inputType === "keyDown") {
++					if (typeof command.text === "string" && command.text.length > 0) {
++						params.text = command.text;
++						params.unmodifiedText = command.text;
++					} else if (key === "Enter") {
++						params.text = "\r";
++					}
++				}
++				await session.transport.send("Input.dispatchKeyEvent", params, cdpSessionId);
++				if (command.inputType === "keyUp") {
++					session.tabs.refreshFrame(tabId).catch(() => void 0);
++				}
++				return;
++			}
++			default:
++				return;
++		}
++	}
++	/** Wire CDP dialog & download events onto a newly opened session. */
++	attachExtendedHooks(session) {
++		for (const off of this.hookUnsubscribers.splice(0)) try { off(); } catch {}
++		const { transport } = session;
++		if (transport.socket && typeof transport.socket.on === "function") {
++			const resetOnDrop = () => {
++				if (this.session !== session) return;
++				this.session = void 0;
++				this.bindings.clear();
++				this.displayedTabId = null;
++				this.activeDialog = null;
++				for (const off of this.hookUnsubscribers.splice(0)) try { off(); } catch {}
++				this.broadcast({ v: 1, kind: "state", state: this.state() });
++			};
++			transport.socket.on("close", resetOnDrop);
++			this.hookUnsubscribers.push(() => { try { transport.socket.off?.("close", resetOnDrop); } catch {} });
++		}
++		try { mkdirSync(this.downloadDir, { recursive: true }); } catch {}
++		transport.send("Browser.setDownloadBehavior", {
++			behavior: "allow",
++			downloadPath: this.downloadDir,
++			eventsEnabled: true
++		}).catch(() => void 0);
++		this.hookUnsubscribers.push(transport.on("Page.javascriptDialogOpening", (params, cdpSessionId) => {
++			const match = session.tabs.list().find((t) => {
++				try { return session.tabs.sessionOf(t.id) === cdpSessionId; } catch { return false; }
++			});
++			this.activeDialog = {
++				tabId: match?.id ?? this.displayedOrDefault() ?? "",
++				type: String(params.type ?? "alert"),
++				message: String(params.message ?? ""),
++				defaultPrompt: typeof params.defaultPrompt === "string" ? params.defaultPrompt : "",
++				url: typeof params.url === "string" ? params.url : "",
++				at: this.now()
++			};
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++			this.broadcast({
++				v: 1,
++				kind: "action",
++				trace: { tool: "dialog", summary: `Dialog (${this.activeDialog.type}): ${this.activeDialog.message.slice(0, 120)}`, at: this.now() }
++			});
++		}));
++		this.hookUnsubscribers.push(transport.on("Page.loadEventFired", (_params, cdpSessionId) => {
++			if (this.pageZoom !== 1) {
++				transport.send("Runtime.evaluate", {
++					expression: `if (document.documentElement) document.documentElement.style.zoom = ${JSON.stringify(String(this.pageZoom))};`
++				}, cdpSessionId).catch(() => void 0);
++			}
++		}));
++		this.hookUnsubscribers.push(transport.on("Page.javascriptDialogClosed", () => {
++			this.activeDialog = null;
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++		}));
++		this.hookUnsubscribers.push(transport.on("Browser.downloadWillBegin", (params) => {
++			const guid = String(params.guid ?? "");
++			if (!guid) return;
++			const filename = String(params.suggestedFilename ?? guid).replace(/[\\/]/g, "_");
++			this.downloads.set(guid, {
++				guid,
++				url: String(params.url ?? ""),
++				filename,
++				path: join(this.downloadDir, filename),
++				state: "inProgress",
++				receivedBytes: 0,
++				totalBytes: 0,
++				startedAt: this.now()
++			});
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++		}));
++		this.hookUnsubscribers.push(transport.on("Browser.downloadProgress", (params) => {
++			const guid = String(params.guid ?? "");
++			const entry = this.downloads.get(guid);
++			if (!entry) return;
++			entry.receivedBytes = Number(params.receivedBytes ?? entry.receivedBytes);
++			entry.totalBytes = Number(params.totalBytes ?? entry.totalBytes);
++			entry.state = String(params.state ?? entry.state);
++			if (entry.state === "completed") {
++				entry.completedAt = this.now();
++				this.broadcast({
++					v: 1,
++					kind: "action",
++					trace: { tool: "download", summary: `Downloaded ${entry.filename} -> ${entry.path}`, at: this.now() }
++				});
++			}
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++		}));
++	}
++	/** Hover over an element or coordinate and emit cursor highlight. */
++	async hover(sessionId, target, tabId) {
++		this.assertAgentControl("browser_hover");
++		const tab = await this.tabFor(sessionId, tabId);
++		const point = await resolvePoint(this.scope(), tab.id, target);
++		const px = Math.round(point.x), py = Math.round(point.y);
++		this.emitCursor({ tabId: tab.id, x: px, y: py, actionKind: "hover", label: point.description });
++		await this.transport().send("Input.dispatchMouseEvent", {
++			type: "mouseMoved",
++			x: px,
++			y: py,
++			button: "none",
++			buttons: 0
++		}, (await this.requireTabs()).sessionOf(tab.id));
++		await (await this.requireTabs()).refreshFrame(tab.id).catch(() => void 0);
++		return this.trace("hover", {
++			tabId: tab.id,
++			summary: `Hovered ${point.description}`,
++			point: { x: px, y: py, actionKind: "hover" }
++		});
++	}
++	/** Select an option in a <select> element by value or visible label. */
++	async selectOption(sessionId, target, choice, tabId) {
++		this.assertAgentControl("browser_select");
++		const tab = await this.tabFor(sessionId, tabId);
++		const tabs = await this.requireTabs();
++		const cdpSessionId = tabs.sessionOf(tab.id);
++		const pt = await resolvePoint(this.scope(), tab.id, target);
++		const px = Math.round(pt.x), py = Math.round(pt.y);
++		this.emitCursor({ tabId: tab.id, x: px, y: py, actionKind: "click", label: pt.description });
++		const expr = `(() => {
++			let el = ${target.selector ? `document.querySelector(${JSON.stringify(target.selector)})` : `document.elementFromPoint(${px}, ${py})`};
++			if (el && el.tagName !== "SELECT") el = el.closest("select");
++			if (!el || el.tagName !== "SELECT") return { ok: false, error: "target is not a <select> element" };
++			const wantValue = ${choice.value !== void 0 ? JSON.stringify(choice.value) : "undefined"};
++			const wantLabel = ${choice.label !== void 0 ? JSON.stringify(choice.label) : "undefined"};
++			const opts = Array.from(el.options);
++			const hit = opts.find((o) => wantValue !== undefined ? o.value === wantValue : (o.textContent || "").trim() === wantLabel);
++			if (!hit) return { ok: false, error: "option not found", available: opts.map((o) => ({ value: o.value, label: (o.textContent || "").trim() })).slice(0, 30) };
++			el.value = hit.value;
++			el.dispatchEvent(new Event("input", { bubbles: true }));
++			el.dispatchEvent(new Event("change", { bubbles: true }));
++			return { ok: true, value: hit.value, label: (hit.textContent || "").trim() };
++		})()`;
++		const res = await this.transport().send("Runtime.evaluate", { expression: expr, returnByValue: true }, cdpSessionId);
++		const out = res.result?.value;
++		if (!out || !out.ok) throw new Error(out?.error ? `${out.error}${out.available ? ": " + JSON.stringify(out.available) : ""}` : "select failed");
++		await tabs.refreshFrame(tab.id).catch(() => void 0);
++		return this.trace("select", {
++			tabId: tab.id,
++			summary: `Selected "${out.label}" (${out.value})`,
++			point: { x: px, y: py, actionKind: "click" }
++		});
++	}
++	/** Navigate browser history (back, forward, reload). */
++	async historyAction(sessionId, action, tabId, fromHuman = false) {
++		if (!fromHuman) this.assertAgentControl("browser_history");
++		const tab = await this.tabFor(sessionId, tabId);
++		const tabs = await this.requireTabs();
++		const cdpSessionId = tabs.sessionOf(tab.id);
++		const transport = this.transport();
++		if (action === "reload") {
++			await transport.send("Page.reload", {}, cdpSessionId);
++		} else {
++			const hist = await transport.send("Page.getNavigationHistory", {}, cdpSessionId);
++			const idx = Number(hist.currentIndex ?? 0);
++			const entries = Array.isArray(hist.entries) ? hist.entries : [];
++			const target = action === "back" ? entries[idx - 1] : entries[idx + 1];
++			if (!target) throw new Error(`no ${action} history entry`);
++			await transport.send("Page.navigateToHistoryEntry", { entryId: target.id }, cdpSessionId);
++		}
++		await new Promise((r) => setTimeout(r, 250));
++		await tabs.refreshFrame(tab.id).catch(() => void 0);
++		return this.trace("history", { tabId: tab.id, summary: `History ${action}` });
++	}
++	/** Wait for selector, text, URL substring, or fixed delay. */
++	async waitFor(sessionId, args, tabId) {
++		const tab = await this.tabFor(sessionId, tabId);
++		const tabs = await this.requireTabs();
++		const cdpSessionId = tabs.sessionOf(tab.id);
++		const timeoutMs = Math.max(100, Math.min(30000, Number(args.timeout_ms ?? 10000)));
++		const start = Date.now();
++		if (args.ms !== void 0 && !args.selector && !args.text && !args.url_includes) {
++			const waitMs = Math.max(0, Math.min(30000, Number(args.ms)));
++			await new Promise((r) => setTimeout(r, waitMs));
++			return { tabId: tab.id, matched: true, elapsedMs: Date.now() - start, summary: `Waited ${waitMs} ms` };
++		}
++		const expr = `(() => {
++			if (${JSON.stringify(args.url_includes ?? null)} && !location.href.includes(${JSON.stringify(args.url_includes ?? "")})) return false;
++			if (${JSON.stringify(args.selector ?? null)} && !document.querySelector(${JSON.stringify(args.selector ?? "")})) return false;
++			if (${JSON.stringify(args.text ?? null)} && !(document.body?.innerText || "").includes(${JSON.stringify(args.text ?? "")})) return false;
++			return true;
++		})()`;
++		while (Date.now() - start < timeoutMs) {
++			const res = await this.transport().send("Runtime.evaluate", { expression: expr, returnByValue: true }, cdpSessionId);
++			if (res.result?.value === true) {
++				return { tabId: tab.id, matched: true, elapsedMs: Date.now() - start, summary: `Condition matched in ${Date.now() - start} ms` };
++			}
++			await new Promise((r) => setTimeout(r, 150));
++		}
++		return { tabId: tab.id, matched: false, elapsedMs: Date.now() - start, summary: `Timed out after ${timeoutMs} ms waiting for condition` };
++	}
++	/** Evaluate JavaScript in the active tab and return JSON-safe output. */
++	async evalScript(sessionId, expression, awaitPromise = true, tabId) {
++		const tab = await this.tabFor(sessionId, tabId);
++		const cdpSessionId = (await this.requireTabs()).sessionOf(tab.id);
++		const res = await this.transport().send("Runtime.evaluate", {
++			expression,
++			awaitPromise: awaitPromise !== false,
++			returnByValue: true
++		}, cdpSessionId);
++		if (res.exceptionDetails) {
++			throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text ?? "script error");
++		}
++		const value = res.result?.value;
++		const serialized = JSON.stringify(value === void 0 ? null : value);
++		return {
++			tabId: tab.id,
++			value: serialized.length > 32000 ? serialized.slice(0, 32000) + "...(truncated)" : serialized,
++			type: res.result?.type ?? typeof value
++		};
++	}
++	/** Inspect, accept, or dismiss an active JavaScript dialog. */
++	async handleDialog(sessionId, action, promptText, tabId) {
++		if (action === "status") {
++			return { dialog: this.activeDialog };
++		}
++		const tab = await this.tabFor(sessionId, tabId);
++		const cdpSessionId = (await this.requireTabs()).sessionOf(tab.id);
++		const accept = action === "accept";
++		await this.transport().send("Page.handleJavaScriptDialog", {
++			accept,
++			...promptText !== void 0 ? { promptText } : {}
++		}, cdpSessionId);
++		const prev = this.activeDialog;
++		this.activeDialog = null;
++		this.broadcast({ v: 1, kind: "state", state: this.state() });
++		return { dialog: prev, action, handled: true };
++	}
++	/** Resize viewport preset/dimensions and optional prefers-color-scheme emulation. */
++	async resize(sessionId, opts, tabId, fromHuman = false) {
++		if (!fromHuman) this.assertAgentControl("browser_resize");
++		const tab = await this.tabFor(sessionId, tabId);
++		const tabs = await this.requireTabs();
++		const cdpSessionId = tabs.sessionOf(tab.id);
++		const transport = this.transport();
++		let width, height, mobile = false, deviceScaleFactor = 1;
++		if (opts.preset && VIEWPORT_PRESETS[opts.preset]) {
++			const p = VIEWPORT_PRESETS[opts.preset];
++			width = p.width; height = p.height; mobile = p.mobile; deviceScaleFactor = p.deviceScaleFactor;
++			this.viewportPreset = opts.preset;
++		} else if (opts.width && opts.height) {
++			width = Math.max(240, Math.min(3840, Math.round(opts.width)));
++			height = Math.max(240, Math.min(2160, Math.round(opts.height)));
++			this.viewportPreset = "custom";
++		}
++		if (width && height) {
++			await transport.send("Emulation.setDeviceMetricsOverride", {
++				width,
++				height,
++				deviceScaleFactor,
++				mobile
++			}, cdpSessionId);
++		}
++		if (opts.colorScheme) {
++			this.colorScheme = opts.colorScheme;
++			await transport.send("Emulation.setEmulatedMedia", {
++				features: opts.colorScheme === "no-preference" ? [] : [{ name: "prefers-color-scheme", value: opts.colorScheme }]
++			}, cdpSessionId);
++		}
++		await tabs.refreshFrame(tab.id).catch(() => void 0);
++		this.broadcast({ v: 1, kind: "state", state: this.state() });
++		return { tabId: tab.id, preset: this.viewportPreset, width, height, colorScheme: this.colorScheme };
++	}
++	/** Inspect or clear cookies, localStorage, and sessionStorage for the current tab/domain. */
++	async storage(sessionId, args, tabId) {
++		const tab = await this.tabFor(sessionId, tabId);
++		const cdpSessionId = (await this.requireTabs()).sessionOf(tab.id);
++		const transport = this.transport();
++		switch (args.action) {
++			case "get_cookies": {
++				const res = await transport.send("Network.getAllCookies", {}, cdpSessionId);
++				const cookies = (res.cookies ?? []).filter((c) => !args.domain || String(c.domain ?? "").includes(args.domain)).map((c) => ({
++					name: String(c.name ?? ""),
++					domain: String(c.domain ?? ""),
++					path: String(c.path ?? "/"),
++					httpOnly: Boolean(c.httpOnly),
++					secure: Boolean(c.secure),
++					sameSite: typeof c.sameSite === "string" ? c.sameSite : null,
++					expires: typeof c.expires === "number" && Number.isFinite(c.expires) ? c.expires : null,
++					value: typeof c.value === "string" ? (c.value.length > 200 ? c.value.slice(0, 200) + "...(truncated)" : c.value) : ""
++				}));
++				return { count: cookies.length, cookies };
++			}
++			case "clear_cookies": {
++				if (args.domain) {
++					const res = await transport.send("Network.getAllCookies", {}, cdpSessionId);
++					let removed = 0;
++					for (const c of res.cookies ?? []) {
++						if (c.domain.includes(args.domain)) {
++							await transport.send("Network.deleteCookies", { name: c.name, domain: c.domain, path: c.path }, cdpSessionId);
++							removed += 1;
++						}
++					}
++					return { cleared: removed, domain: args.domain };
++				}
++				await transport.send("Network.clearBrowserCookies", {}, cdpSessionId);
++				return { cleared: "all" };
++			}
++			case "get_local_storage":
++			case "get_session_storage": {
++				const store = args.action === "get_local_storage" ? "localStorage" : "sessionStorage";
++				const res = await transport.send("Runtime.evaluate", {
++					expression: `(() => { const s = window.${store}; const out = {}; for (let i = 0; i < s.length; i++) { const k = s.key(i); const v = s.getItem(k); out[k] = v && v.length > 300 ? v.slice(0, 300) + "...(truncated)" : v; } return out; })()`,
++					returnByValue: true
++				}, cdpSessionId);
++				return { store, entries: res.result?.value ?? {} };
++			}
++			case "set_local_storage": {
++				if (!args.key) throw new Error("key is required");
++				await transport.send("Runtime.evaluate", {
++					expression: `localStorage.setItem(${JSON.stringify(args.key)}, ${JSON.stringify(args.value ?? "")})`
++				}, cdpSessionId);
++				return { ok: true, key: args.key };
++			}
++			case "remove_local_storage": {
++				if (!args.key) throw new Error("key is required");
++				await transport.send("Runtime.evaluate", {
++					expression: `localStorage.removeItem(${JSON.stringify(args.key)})`
++				}, cdpSessionId);
++				return { ok: true, removed: args.key };
++			}
++			case "clear_local_storage":
++			case "clear_session_storage": {
++				const store = args.action === "clear_local_storage" ? "localStorage" : "sessionStorage";
++				await transport.send("Runtime.evaluate", { expression: `window.${store}.clear()` }, cdpSessionId);
++				return { ok: true, cleared: store };
++			}
++			default:
++				throw new Error(`unsupported storage action: ${args.action}`);
++		}
++	}
++	/** List/clear captured downloads or change the confined download directory inside /workspace. */
++	async manageDownloads(action, dir) {
++		if (action === "set_dir") {
++			const nextDir = resolveWorkspacePath(dir ?? DEFAULT_DOWNLOAD_DIR, true);
++			this.downloadDir = nextDir;
++			if (this.session) {
++				await this.session.transport.send("Browser.setDownloadBehavior", {
++					behavior: "allow",
++					downloadPath: nextDir,
++					eventsEnabled: true
++				});
++			}
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++			return { downloadDir: nextDir, downloads: [...this.downloads.values()] };
++		}
++		if (action === "clear") {
++			this.downloads.clear();
++			this.broadcast({ v: 1, kind: "state", state: this.state() });
++			return { downloadDir: this.downloadDir, downloads: [] };
++		}
++		return { downloadDir: this.downloadDir, downloads: [...this.downloads.values()] };
++	}
+ 	/** Broadcast one readable action trace and return it as the tool outcome. */
+ 	trace(tool, outcome) {
+ 		const trace = {
+ 			tool,
+ 			summary: outcome.summary,
+-			at: this.now()
++			at: this.now(),
++			...outcome.tabId ? { tabId: outcome.tabId } : {},
++			...outcome.point ? {
++				x: outcome.point.x,
++				y: outcome.point.y,
++				actionKind: outcome.point.actionKind
++			} : {}
+ 		};
+ 		this.broadcast({
+ 			v: 1,
+@@ -3044,6 +3896,50 @@
+ 				}
+ 				writeJson(res, 200, { state: backend.state() });
+ 			}
++		}, {
++			kind: "exact",
++			path: "/api/dsh-browser-view/home",
++			handler: (req, res) => {
++				if (!isLoopbackRequest(req)) {
++					writeJson(res, 403, { error: "forbidden: loopback-only" });
++					return;
++				}
++				const buf = Buffer.from(HOME_HTML, "utf8");
++				res.writeHead(200, {
++					"content-type": "text/html; charset=utf-8",
++					"cache-control": "no-store",
++					"content-length": buf.length
++				});
++				res.end(buf);
++			}
++		}, {
++			kind: "exact",
++			path: "/api/dsh-browser-view/screenshot",
++			handler: (req, res) => {
++				if (!isLoopbackRequest(req)) {
++					writeJson(res, 403, { error: "forbidden: loopback-only" });
++					return;
++				}
++				if (req.method !== "GET") {
++					writeJson(res, 405, { error: `method not allowed: ${req.method}` });
++					return;
++				}
++				const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
++				const fullPage = reqUrl.searchParams.get("full") === "1";
++				const tabId = reqUrl.searchParams.get("tabId") ?? void 0;
++				backend.screenshot(void 0, tabId, { format: "png", fullPage }).then((shot) => {
++					const buf = Buffer.from(shot.data, "base64");
++					res.writeHead(200, {
++						"content-type": shot.mediaType,
++						"cache-control": "no-store",
++						"content-disposition": `attachment; filename="browser-view-${Date.now()}.png"`,
++						"content-length": buf.length
++					});
++					res.end(buf);
++				}).catch((err) => {
++					writeJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
++				});
++			}
+ 		}],
+ 		upgrade: {
+ 			path: BROWSER_VIEW_SOCKET_PATH,
+@@ -10767,6 +11663,26 @@
+ 					enum: ["png", "jpeg"],
+ 					description: "Encoded image format; 'png' is lossless and the default."
+ 				},
++				full_page: {
++					type: "boolean",
++					description: "Capture the full scrollable page beyond the viewport (height capped at 16384 px)."
++				},
++				ref: {
++					type: "integer",
++					description: "Optional element ref from browser_snapshot to auto-crop at 2x."
++				},
++				selector: {
++					type: "string",
++					description: "Optional CSS selector to scroll into view and auto-crop at 2x."
++				},
++				annotate: {
++					type: "boolean",
++					description: "Temporarily overlay numbered Set-of-Marks badges on visible interactive elements."
++				},
++				save_path: {
++					type: "string",
++					description: "Optional file path inside /workspace to also save the screenshot image."
++				},
+ 				tab_id: TAB_ID_PARAM
+ 			},
+ 			output: {
+@@ -10783,6 +11699,8 @@
+ 							type: "string",
+ 							required: true
+ 						},
++						savedPath: { type: "string" },
++						annotatedCount: { type: "integer" },
+ 						image: {
+ 							type: "object",
+ 							additionalProperties: false,
+@@ -10835,6 +11753,11 @@
+ 				if (args.format !== void 0) request.format = args.format;
+ 				if (args.clip !== void 0) request.clip = args.clip;
+ 				if (args.scale !== void 0) request.scale = args.scale;
++				if (args.full_page === true) request.fullPage = true;
++				if (args.ref !== void 0) request.ref = args.ref;
++				if (args.selector !== void 0) request.selector = args.selector;
++				if (args.annotate === true) request.annotate = true;
++				if (args.save_path !== void 0) request.savePath = args.save_path;
+ 				const shot = await service.screenshot(sessionIdOf(exec), args.tab_id, request);
+ 				const ref = await saveImage({
+ 					data: Buffer.from(shot.data, "base64"),
+@@ -10845,6 +11768,8 @@
+ 					tabId: shot.tabId,
+ 					url: shot.url,
+ 					title: shot.title,
++					...shot.savedPath ? { savedPath: shot.savedPath } : {},
++					...shot.annotatedCount ? { annotatedCount: shot.annotatedCount } : {},
+ 					image: {
+ 						attachmentId: ref.attachmentId,
+ 						mediaType: ref.mediaType,
+@@ -11016,6 +11941,120 @@
+ 			execute: async (args, exec) => {
+ 				return { closed: await service.closeOwnTabs(sessionIdOf(exec), args.tab_id) };
+ 			}
++		}),
++		defineTool({
++			name: "browser_wait",
++			description: "Wait until a CSS selector appears, visible text appears, the URL includes a substring, or a fixed delay elapses. Avoids blind polling on dynamic SPAs.",
++			parameters: {
++				selector: { type: "string", description: "Wait until this CSS selector exists in the DOM." },
++				text: { type: "string", description: "Wait until document.body.innerText contains this text." },
++				url_includes: { type: "string", description: "Wait until location.href includes this substring." },
++				ms: { type: "number", description: "Fixed wait duration in ms (when no condition is passed)." },
++				timeout_ms: { type: "number", description: "Max wait time in ms (default 10000, max 30000)." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.waitFor(sessionIdOf(exec), args, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_eval",
++			description: "Evaluate a JavaScript expression in the active browser tab and return its JSON-serialized result. Supports promises (await_promise defaults to true).",
++			parameters: {
++				expression: { type: "string", required: true, description: "JavaScript expression to run in the page context." },
++				await_promise: { type: "boolean", description: "Whether to await returned promises (default true)." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.evalScript(sessionIdOf(exec), args.expression, args.await_promise, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_dialog",
++			description: "Inspect, accept, or dismiss an open JavaScript alert/confirm/prompt dialog.",
++			parameters: {
++				action: { type: "string", enum: ["status", "accept", "dismiss"], required: true, description: "Dialog action." },
++				prompt_text: { type: "string", description: "Optional text to submit for prompt() dialogs." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.handleDialog(sessionIdOf(exec), args.action, args.prompt_text, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_hover",
++			description: "Move the pointer over an element (ref, selector, or x/y) to reveal hover menus or tooltips.",
++			parameters: { ...TARGET_PARAMS, tab_id: TAB_ID_PARAM },
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.hover(sessionIdOf(exec), { ref: args.ref, selector: args.selector, x: args.x, y: args.y }, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_select",
++			description: "Select an option inside a <select> element by value or visible label and emit input/change events.",
++			parameters: {
++				...TARGET_PARAMS,
++				value: { type: "string", description: "Option value attribute." },
++				label: { type: "string", description: "Visible option text." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.selectOption(sessionIdOf(exec), { ref: args.ref, selector: args.selector, x: args.x, y: args.y }, { value: args.value, label: args.label }, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_history",
++			description: "Navigate browser history back, forward, or reload the active tab.",
++			parameters: {
++				action: { type: "string", enum: ["back", "forward", "reload"], required: true, description: "History navigation action." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.historyAction(sessionIdOf(exec), args.action, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_resize",
++			description: "Resize the tab viewport using a preset (desktop, tablet, mobile) or custom width/height, and optionally emulate prefers-color-scheme (light/dark).",
++			parameters: {
++				preset: { type: "string", enum: ["desktop", "tablet", "mobile"], description: "Named viewport preset." },
++				width: { type: "integer", description: "Custom viewport width in CSS px." },
++				height: { type: "integer", description: "Custom viewport height in CSS px." },
++				color_scheme: { type: "string", enum: ["light", "dark", "no-preference"], description: "Emulated prefers-color-scheme." },
++				zoom: { type: "number", description: "Optional page zoom factor between 0.5 and 2.0 (e.g., 1.25 = 125%)." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => {
++				const out = await service.resize(sessionIdOf(exec), { preset: args.preset, width: args.width, height: args.height, colorScheme: args.color_scheme }, args.tab_id);
++				if (args.zoom !== void 0) {
++					const z = await service.setZoom(args.zoom, args.tab_id);
++					return { ...out, zoom: z.summary };
++				}
++				return out;
++			}
++		}),
++		defineTool({
++			name: "browser_storage",
++			description: "Inspect or clear browser cookies (optionally filtered by domain), localStorage, and sessionStorage for debugging auth/session state.",
++			parameters: {
++				action: {
++					type: "string",
++					enum: ["get_cookies", "clear_cookies", "get_local_storage", "set_local_storage", "remove_local_storage", "clear_local_storage", "get_session_storage", "clear_session_storage"],
++					required: true,
++					description: "Storage inspection or mutation action."
++				},
++				domain: { type: "string", description: "Optional substring filter for cookies." },
++				key: { type: "string", description: "Storage key for set/remove localStorage." },
++				value: { type: "string", description: "Value for set_local_storage." },
++				tab_id: TAB_ID_PARAM
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args, exec) => service.storage(sessionIdOf(exec), args, args.tab_id)
++		}),
++		defineTool({
++			name: "browser_downloads",
++			description: "List or clear captured file downloads (saved into /workspace/.dsh-downloads by default) or change the confined download directory inside /workspace.",
++			parameters: {
++				action: { type: "string", enum: ["list", "clear", "set_dir"], required: true, description: "Download manager action." },
++				dir: { type: "string", description: "New download directory inside /workspace (for set_dir)." }
++			},
++			output: { schema: { type: "object", additionalProperties: true }, render: (_a, v) => renderJson(v) },
++			execute: async (args) => service.manageDownloads(args.action, args.dir)
+ 		})
+ 	];
+ }
+@@ -11094,8 +12133,17 @@
+ 			dispose();
+ 		};
+ 	}, "browser-view: settings");
+-	ctx.effect(() => () => {
+-		service.dispose();
++	ctx.effect(() => {
++		let warmupTimer;
++		if (effectiveConfig(config).realBrowserEnabled) {
++			warmupTimer = setTimeout(() => {
++				service.requireSession().catch(() => void 0);
++			}, 1000);
++		}
++		return () => {
++			if (warmupTimer !== void 0) clearTimeout(warmupTimer);
++			service.dispose();
++		};
+ 	}, "browser-view: browser");
+ }
+ //#endregion

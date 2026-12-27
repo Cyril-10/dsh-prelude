@@ -1,0 +1,15 @@
+# Third-Party Notices
+
+This repository packages scripts, documentation, configuration templates, and
+unified diffs for enhancing the upstream DSH browser-view plugin:
+
+- **`@linxin666/dsh-client-ui-browser-view`** (v0.4.15)
+  - License: BSD-3-Clause
+  - Upstream metadata snapshot: `deploy/container/plugin/package.json`
+  - Unified diffs targeting v0.4.15: `deploy/container/plugin/index.js.patch`,
+    `deploy/container/plugin/client.js.patch`, and `deploy/container/plugin/cordis.patch.yml`
+
+No compiled Chromium binaries, Debian shared libraries, browser profiles, or
+full upstream source bundles are redistributed in this repository. Users install
+upstream `@linxin666/dsh-client-ui-browser-view` separately and apply the
+included diffs locally.
