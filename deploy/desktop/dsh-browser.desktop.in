@@ -2,7 +2,7 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=DSH Browser
+Name=DSH Prelude
 GenericName=Agent-Shared Browser
 Comment=Launch visible Chromium connected to DSH over loopback CDP
 Exec=@HOME@/.local/bin/dsh-browser-desktop.sh --desktop-entry

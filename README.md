@@ -23,7 +23,7 @@ Here is what the right-hand **Browser** sidebar looks like once fully set up:
 ├──────────────────────────────────────────────────────────────────────┤
 │                                                                      │
 │    ╭────────────────────────────────────────────────────────────╮    │
-│    │  DSH Browser                                               │    │
+│    │  DSH Prelude                                               │    │
 │    │  Always-active persistent browser shared with DSH agents.  │    │
 │    │                                                            │    │
 │    │  ┌──────────────────────┐   ┌──────────────────────┐       │    │
@@ -51,7 +51,7 @@ Here is what the right-hand **Browser** sidebar looks like once fully set up:
 
 | Human Takeover & Tab Protection (GitHub Trending) | Built-in Start Page (`dsh://home`) |
 |---|---|
-| ![Take control and Protect active on GitHub Trending](docs/assets/preview-cursor.png) | ![Built-in DSH Browser Home start page](docs/assets/preview-home.png) |
+| ![Take control and Protect active on GitHub Trending](docs/assets/preview-cursor.png) | ![DSH Prelude start page](docs/assets/preview-home.png) |
 
 *(Captured using the isolated **Testing** profile with no personal data, cookies, or chat history visible.)*
 
